@@ -24,6 +24,6 @@ This folder is the memory that you share with your agents. It is a normal folder
 
 ## What is not here
 
-Cards, deals, numbers and goals are in the app Naucrates. Do not copy them into notes, because two copies become different.
+Cards, deals, numbers and goals are in the app Foki. Do not copy them into notes, because two copies become different.
 
 Never write a password, a key or bank details into a note.

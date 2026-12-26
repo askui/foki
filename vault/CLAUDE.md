@@ -1,6 +1,6 @@
 # CLAUDE.md: rules for agents in this vault
 
-This folder is the memory for the agents of the app Naucrates. The app gives each agent the general rules. Write here what is special for you and your work.
+This folder is the memory for the agents of the app Foki. The app gives each agent the general rules. Write here what is special for you and your work.
 
 ## Who I am
 

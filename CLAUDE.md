@@ -1,4 +1,4 @@
-# CLAUDE.md: Naucrates
+# CLAUDE.md: Foki
 
 A local app where a person approves the work of AI agents. Read `README.md` first.
 
@@ -14,7 +14,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/send.mjs` | Sends the email, the invite or the Slack message of an approved card |
 | `server/agent.mjs`, `server/claude.mjs` | The agent for models with an API key: the OpenAI chat format, and the Anthropic format with the official SDK |
 | `server/sample.mjs` | Invented sample data. In sample mode no agent starts and nothing is sent |
-| `server/store.mjs` | The folder `~/.naucrates` with keys and sign-ins |
+| `server/store.mjs` | The folder `~/.foki` with keys and sign-ins |
 | `electron/main.cjs` | The window. It starts the server, or uses one that runs already |
 | `prompts/_rules.md` | The rules that each run gets first. It describes the database |
 | `vault/` | The Obsidian vault that a new folder for agents gets as a copy. Only invented examples. Never put a real note here. |
@@ -39,7 +39,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - A dialog with more than one value is one form (`step({fields})`).
 - The server sends the version of `app/` over `/api/events`. An open window loads itself again when nothing is open.
 - Suggestions: `startSug()` makes a task with the type `Suggest`. The agent writes only into `meta/suggest`. `sugAdd()` writes the accepted ones into `meta/direction`.
-- The app had the name Steering until version 1.1. `store.mjs` and `main.cjs` still accept the folder `~/.steering` and the variables `STEERING_*`.
+- The app had the name Steering until version 1.1 and Naucrates in version 1.2. `store.mjs` and `main.cjs` still accept the folders `~/.naucrates` and `~/.steering` and the variables `NAUCRATES_*` and `STEERING_*`.
 - If you change a field of a document, change `prompts/_rules.md`, `server/sample.mjs` and the page together.
 
 ## Design

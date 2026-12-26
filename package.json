@@ -1,7 +1,7 @@
 {
-  "name": "naucrates",
-  "productName": "Naucrates",
-  "version": "1.2.0",
+  "name": "foki",
+  "productName": "Foki",
+  "version": "1.3.0",
   "description": "One list where you approve the work of your AI agents. Runs on your computer, with your own model and your own MCP servers.",
   "license": "MIT",
   "author": "askui GmbH",
@@ -24,8 +24,8 @@
   "overrides": { "tar": "^8.0.2", "minimatch@>=7": "^11.0.8", "semver@>=7": "^7.8.6" },
   "engines": { "node": ">=20" },
   "build": {
-    "appId": "com.askui.naucrates.app",
-    "productName": "Naucrates",
+    "appId": "com.askui.foki.app",
+    "productName": "Foki",
     "asar": false,
     "files": ["app/**", "server/**", "prompts/**", "vault/**", "electron/main.cjs", "config.default.json", "LICENSE"],
     "directories": { "buildResources": "electron" },
