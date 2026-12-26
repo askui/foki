@@ -1,4 +1,4 @@
-// Steering: local server. No dependencies for the core.
+// Naucrates: local server. No dependencies for the core.
 // It serves the app, keeps the database as JSON files, bridges tool calls and starts agent runs.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -9,20 +9,21 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
-import { HOME, writePrivate } from './store.mjs';
+import { HOME, env, writePrivate } from './store.mjs';
 import { makeSender } from './send.mjs';
 import { sampleDocs, sampleResult } from './sample.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const DATA = process.env.STEERING_DATA || path.join(HOME, 'data');
-const BLOBS = path.join(DATA, 'blobs'), LOGS = path.join(DATA, 'logs'), STATE = path.join(DATA, 'state.json'), CONFIG = process.env.STEERING_CONFIG || path.join(HOME, 'config.json');
+const DATA = env('DATA') || path.join(HOME, 'data');
+const BLOBS = path.join(DATA, 'blobs'), LOGS = path.join(DATA, 'logs'), STATE = path.join(DATA, 'state.json'), CONFIG = env('CONFIG') || path.join(HOME, 'config.json');
 for (const d of [path.join(DATA, 'db'), path.join(DATA, 'sample'), BLOBS, LOGS]) fs.mkdirSync(d, { recursive: true });
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 export function loadConfig() {
   const base = readJson(path.join(ROOT, 'config.default.json'), {});
   const own = readJson(CONFIG, {});
+  const dir = n => path.join(os.homedir(), n); if (!own.workspace && !fs.existsSync(dir('Naucrates')) && fs.existsSync(dir('Steering'))) base.workspace = '~/Steering'; // the default before the new name
   return { ...base, ...own, agent: { ...(base.agent || {}), ...(own.agent || {}) }, runs: own.runs || base.runs || [], tools: { ...(base.tools || {}), ...(own.tools || {}) } };
 }
 let config = loadConfig(), PORT = 4774;
@@ -90,7 +91,7 @@ async function fire(id, text, by) {
   let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
   running.set(id, null); const m = settings.resolve(run.model || config.agent.model); let mcp; try { mcp = await settings.forRun(); } catch (e) { running.delete(id); throw e; }
   const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = path.join(LOGS, new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
-  const mcpFile = path.join(os.tmpdir(), 'steering-' + session + '.json'), clean = () => { try { fs.unlinkSync(mcpFile); } catch { } };
+  const mcpFile = path.join(os.tmpdir(), 'naucrates-' + session + '.json'), clean = () => { try { fs.unlinkSync(mcpFile); } catch { } };
   const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: DATA, workspace: checkWorkspace(config.workspace), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
   vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|today|now)\}/g, (x, k) => vars[k]);
   const cwd = vars.workspace, api = m.format === 'openai'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}), ...settings.claudeEnv(m) };
@@ -99,7 +100,7 @@ async function fire(id, text, by) {
   const out = fs.openSync(log, 'a'); fs.writeSync(out, `# ${run.name} (${id}), started by ${by}\n# model ${m.name}\n# ${command} ${args.map(a => a.length > 80 ? JSON.stringify(a.slice(0, 80) + '...') : JSON.stringify(a)).join(' ')}\n# cwd ${cwd}\n\n`);
   const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log } }; saveState();
   let child;
-  try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = spawn(command, args, { cwd, env: { ...env, STEERING_DATA: DATA }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
+  try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = spawn(command, args, { cwd, env: { ...env, NAUCRATES_DATA: DATA }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
   catch (e) { clean(); finish(id, session, 'FAILED'); throw Object.assign(new Error('The agent did not start: ' + e.message), { code: 'spawn_failed' }); }
   running.set(id, child);
   if (api) { child.stdin.on('error', () => { }); child.stdin.end(JSON.stringify({ model: m.model, baseUrl: m.baseUrl, key: m.key, prompt: vars.prompt, workspace: vars.workspace, db: dbDir(), data: DATA, project: ROOT, servers: mcp.servers, allowed: mcp.allowed })); }
@@ -118,7 +119,7 @@ for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING
 // In the sample mode this takes the place of an agent: it only marks the cards.
 function sampleRun(id, text) {
   const session = 'sample-' + Date.now().toString(36), lr = { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '' }, docs = [...new Set(text.match(/\b(items|ideas|runs|meta)\/[\w-]+/g) || [])].map(x => x.split('/')); lastRuns()[id] = { last_run: lr }; let stopped = false;
-  const each = (now) => { if (stopped || !config.sample) return; for (const [c, k] of docs) { const d = readDoc(c, k), n = d && sampleResult(c, d, now, () => readDoc('meta', 'deals')); if (n?.deals) writeDoc('meta', 'deals', n.deals); if (n?.doc) writeDoc(c, k, { ...d, ...n.doc }); } };
+  const each = (now) => { if (stopped || !config.sample) return; for (const [c, k] of docs) { const d = readDoc(c, k), n = d && sampleResult(c, d, now, () => readDoc('meta', 'deals')); if (n?.deals) writeDoc('meta', 'deals', n.deals); if (n?.doc) writeDoc(c, k, { ...d, ...n.doc }); if (n?.suggest) writeDoc('meta', 'suggest', { ...readDoc('meta', 'suggest'), ...n.suggest }); } };
   const t1 = setTimeout(() => each(false), 900), t2 = setTimeout(() => { each(true); running.delete(id); if (lr.status === 'RUNNING') { lr.status = 'SUCCEEDED'; lr.finished_at = new Date().toISOString(); } }, 4200);
   const end = []; running.set(id, { once: (e, f) => end.push(f), kill() { stopped = true; clearTimeout(t1); clearTimeout(t2); running.delete(id); lr.status = 'STOPPED'; lr.finished_at = new Date().toISOString(); for (const f of end) f(); } });
   return { session_id: session, status: 'RUNNING' };
@@ -176,7 +177,7 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       if (p.startsWith('/_blob/')) { const id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } return send(res, 200, fs.readFileSync(path.join(BLOBS, id)), type); }
       if (p === '/api/tool' && req.method === 'POST') { const { server: s, tool, args } = JSON.parse((await body(req)).toString('utf8')); if ((s === 'Send' || tool === 'slack_send_message') && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can send' }); try { return send(res, 200, await callTool(s, tool, args || {})); } catch (e) { return send(res, 200, { error: { code: e.code || 'unknown', message: e.message } }); } }
       if (p === '/api/tools') return send(res, 200, { servers: [{ server: 'Runs', tools: [{ name: 'fire_trigger' }, { name: 'stop_trigger' }, { name: 'list_triggers' }] }, ...[...new Set(Object.keys(config.tools).map(k => k.split('.')[0]))].map(s => ({ server: s, tools: [] }))] });
-      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'steering', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: workspace(), home: HOME, currency: config.currency || 'EUR', runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
+      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'naucrates', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: workspace(), home: HOME, currency: config.currency || 'EUR', runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
       if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; return lr?.log && fs.existsSync(lr.log) ? send(res, 200, fs.readFileSync(lr.log), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
       if (p.startsWith('/api/settings')) { // only the app itself, never another local page
         if ((origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) || /^(cross-site|same-site)$/.test(req.headers['sec-fetch-site'] || '')) return send(res, 403, { error: 'only the app can change settings' });
@@ -188,7 +189,7 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       return send(res, 200, await fsp.readFile(f), TYPES[path.extname(f)] || 'application/octet-stream');
     } catch (e) { send(res, e.status || 500, { error: e.message }); }
   });
-  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; console.log('Steering runs at http://localhost:' + server.address().port); r(server); }));
+  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; console.log('Naucrates runs at http://localhost:' + server.address().port); r(server); }));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await start(); if (process.argv.includes('--open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open', process.platform === 'win32' ? ['/c', 'start', 'http://localhost:' + s.address().port] : ['http://localhost:' + s.address().port], { stdio: 'ignore', detached: true }).on('error', () => { });

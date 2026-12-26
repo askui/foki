@@ -1,4 +1,4 @@
-# CLAUDE.md: Steering
+# CLAUDE.md: Naucrates
 
 A local app where a person approves the work of AI agents. Read `README.md` first.
 
@@ -14,7 +14,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/send.mjs` | Sends the email, the invite or the Slack message of an approved card |
 | `server/agent.mjs` | The agent for models with the OpenAI chat format |
 | `server/sample.mjs` | Invented sample data. In sample mode no agent starts and nothing is sent |
-| `server/store.mjs` | The folder `~/.steering` with keys and sign-ins |
+| `server/store.mjs` | The folder `~/.naucrates` with keys and sign-ins |
 | `electron/main.cjs` | The window. It starts the server, or uses one that runs already |
 | `prompts/_rules.md` | The rules that each run gets first. It describes the database |
 | `workspace-template/` | The content of a new folder for agents |
@@ -29,6 +29,8 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - The run ids in `config.default.json` are the ids in the page (`TASK`, `DAILY`, `WEEKLY`).
 - Tools: `toolList()` joins own servers and the tools of a Claude account into one list. `CAT` has the address and the mode (1 token, 2 own OAuth client). `quick()` chooses the way to connect. A disconnected tool is in `toolsOff` of the config: `policy()`, runs and sending leave it out.
 - Key results: `goals[].src` is `hand`, `agent` or empty with a `tile`. `measureFlow()` is the one way to set it.
+- Suggestions: `startSug()` makes a task with the type `Suggest`. The agent writes only into `meta/suggest`. `sugAdd()` writes the accepted ones into `meta/direction`.
+- The app had the name Steering until version 1.1. `store.mjs` and `main.cjs` still accept the folder `~/.steering` and the variables `STEERING_*`.
 - If you change a field of a document, change `prompts/_rules.md`, `server/sample.mjs` and the page together.
 
 ## Design
@@ -36,6 +38,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - White, soft grey and black. No accent colour. Red only says that something is late or wrong.
 - The sidebar has 6 pages. A new part becomes a tab of a page. All pages use the same frame.
 - One main action for each page or card. Use the CSS variables.
+- The page "Decide" shows one large card. Right approves, left rejects: with the mouse, a trackpad, the arrow keys or the buttons. The green is only for the logo.
 - Texts are short sentences in the active voice. Each part works in light mode, in dark mode and at 375 px.
 
 ## Test

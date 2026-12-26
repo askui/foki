@@ -1,6 +1,6 @@
 # Security
 
-Do not open a public issue for a security problem. Use [private vulnerability reporting](https://github.com/askui/steering/security/advisories/new) on GitHub.
+Do not open a public issue for a security problem. Use [private vulnerability reporting](https://github.com/askui/naucrates/security/advisories/new) on GitHub.
 
 Important problems are, for example:
 

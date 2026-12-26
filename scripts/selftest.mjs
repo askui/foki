@@ -1,10 +1,10 @@
 // Self test without a browser: database, live update, run with a test command.
 import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'steering-'));
-process.env.STEERING_DATA = tmp; process.env.PORT = '0';
-Object.assign(process.env, { STEERING_HOME: path.join(tmp, 'home'), STEERING_CONFIG: path.join(tmp, 'config.json'), STEERING_SECRETS: path.join(tmp, 'secrets.json') });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'naucrates-'));
+process.env.NAUCRATES_DATA = tmp; process.env.PORT = '0';
+Object.assign(process.env, { NAUCRATES_HOME: path.join(tmp, 'home'), NAUCRATES_CONFIG: path.join(tmp, 'config.json'), NAUCRATES_SECRETS: path.join(tmp, 'secrets.json') });
 fs.mkdirSync(path.join(tmp, 'ws')); fs.writeFileSync(path.join(tmp, 'ws', 'note.md'), 'The word is BLUEBIRD.');
-fs.writeFileSync(process.env.STEERING_CONFIG, JSON.stringify({ workspace: path.join(tmp, 'ws'), agent: { command: process.execPath, model: 'test', mcpConfig: path.join(tmp, 'mcp.json'), args: ['-e', "require('fs').writeFileSync(process.env.STEERING_DATA+'/ran.txt',process.argv[1].slice(-40))", '{prompt}'] } })); const slow = "setInterval(()=>{},1000)";
+fs.writeFileSync(process.env.NAUCRATES_CONFIG, JSON.stringify({ workspace: path.join(tmp, 'ws'), agent: { command: process.execPath, model: 'test', mcpConfig: path.join(tmp, 'mcp.json'), args: ['-e', "require('fs').writeFileSync(process.env.NAUCRATES_DATA+'/ran.txt',process.argv[1].slice(-40))", '{prompt}'] } })); const slow = "setInterval(()=>{},1000)";
 let fail = 0; const ok = (name, v) => { console.log((v ? 'ok   ' : 'FAIL ') + name); if (!v) fail++; };
 try {
   const { start } = await import('../server/server.mjs'); const s = await start(0), U = 'http://localhost:' + s.address().port;
@@ -19,11 +19,11 @@ try {
   const l = await put('/api/tool', 'POST', { server: 'Runs', tool: 'list_triggers', args: {} }); ok('the runs are listed', l.payload.data.length >= 2);
   const f = await put('/api/tool', 'POST', { server: 'Runs', tool: 'fire_trigger', args: { trigger_id: l.payload.data[0].id, text: 'TEST MESSAGE' } }); ok('a run starts', f.payload?.status === 'RUNNING');
   await new Promise(r => setTimeout(r, 1500)); ok('the agent got the prompt and the message', fs.existsSync(path.join(tmp, 'ran.txt')) && fs.readFileSync(path.join(tmp, 'ran.txt'), 'utf8').endsWith('TEST MESSAGE'));
-  const c = await j('/api/config'); ok('the app says who it is and that the setup is open', c.app === 'steering' && c.ready === false && !c.sample); ok('the run ended as done', c.runs[0].last_run?.status === 'SUCCEEDED');
-  const cf = JSON.parse(fs.readFileSync(process.env.STEERING_CONFIG, 'utf8')); fs.writeFileSync(process.env.STEERING_CONFIG, JSON.stringify({ ...cf, agent: { ...cf.agent, args: ['-e', slow] } })); await j('/api/config');
+  const c = await j('/api/config'); ok('the app says who it is and that the setup is open', c.app === 'naucrates' && c.ready === false && !c.sample); ok('the run ended as done', c.runs[0].last_run?.status === 'SUCCEEDED');
+  const cf = JSON.parse(fs.readFileSync(process.env.NAUCRATES_CONFIG, 'utf8')); fs.writeFileSync(process.env.NAUCRATES_CONFIG, JSON.stringify({ ...cf, agent: { ...cf.agent, args: ['-e', slow] } })); await j('/api/config');
   const crc = (tool, args) => put('/api/tool', 'POST', { server: 'Runs', tool, args }), id0 = l.payload.data[0].id; await crc('fire_trigger', { trigger_id: id0, text: '' });
   const sr = await crc('stop_trigger', { trigger_id: id0 }), c2 = await j('/api/config'); ok('a run stops', sr.payload?.stopped === true && c2.runs[0].last_run?.status === 'STOPPED');
-  ok('a stop without a run changes nothing', (await crc('stop_trigger', { trigger_id: id0 })).payload?.stopped === false); fs.writeFileSync(process.env.STEERING_CONFIG, JSON.stringify(cf)); await j('/api/config');
+  ok('a stop without a run changes nothing', (await crc('stop_trigger', { trigger_id: id0 })).payload?.stopped === false); fs.writeFileSync(process.env.NAUCRATES_CONFIG, JSON.stringify(cf)); await j('/api/config');
   const x = await put('/api/tool', 'POST', { server: 'Nope', tool: 'x', args: {} }); ok('an unknown tool server gives a clear error', x.error?.code === 'not_connected');
   ok('a request with a foreign host is refused', (await fetch(U + '/api/db/items', { headers: { origin: 'https://example.com' } })).status === 403);
 
@@ -32,15 +32,15 @@ try {
     let b = ''; for await (const c of q) b += c; const o = (d, code = 200) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(d)); };
     if (q.headers.authorization !== 'Bearer KEY-1') return o({ error: { message: 'bad key' } }, 401); if (q.url === '/v1/models') return o({ data: [{ id: 'tiny-1' }] });
     const m = JSON.parse(b), last = m.messages.at(-1), call = (n, a) => o({ choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'c' + seen.length, type: 'function', function: { name: n, arguments: JSON.stringify(a) } }] } }] }); seen.push({ last, tools: m.tools.map(t => t.function.name) });
-    if (/ready/.test(last.content)) return call('ready', {}); const n = m.messages.filter(x => x.role === 'tool').length;
-    if (n === 0) return call('read_file', { path: 'note.md' }); if (n === 1) return call('demo__look', { q: 'x' }); if (n === 2) return call('write_file', { path: '/etc/steering-test', content: 'x' }); if (n === 3) return call('write_file', { path: 'out.md', content: 'done' }); o({ choices: [{ message: { role: 'assistant', content: 'Finished.' } }] });
+    if (m.tools.some(x => x.function.name === 'ready')) return call('ready', {}); const n = m.messages.filter(x => x.role === 'tool').length;
+    if (n === 0) return call('read_file', { path: 'note.md' }); if (n === 1) return call('demo__look', { q: 'x' }); if (n === 2) return call('write_file', { path: '/etc/naucrates-test', content: 'x' }); if (n === 3) return call('write_file', { path: 'out.md', content: 'done' }); o({ choices: [{ message: { role: 'assistant', content: 'Finished.' } }] });
   }); await new Promise(r => llm.listen(0, '127.0.0.1', r)); const base = 'http://127.0.0.1:' + llm.address().port + '/v1', set = (p, d) => put('/api/settings' + p, 'POST', d), get = () => j('/api/settings');
   ok('the models of an API are listed', (await set('/model/list', { baseUrl: base, key: 'KEY-1' })).models?.[0]?.id === 'tiny-1');
   ok('a wrong key gives a clear error', /key was refused/.test((await set('/model/test', { baseUrl: base, key: 'no', model: 'tiny-1' })).error || ''));
   const t1 = await set('/model/test', { baseUrl: base, key: 'KEY-1', model: 'tiny-1' }); ok('the model test sees that the model can use tools', t1.ok && t1.tools);
   const { id: mid } = await set('/model/save', { name: 'Tiny', baseUrl: base, key: 'KEY-1', model: 'tiny-1' }); const g1 = await get();
-  ok('a model is stored and its key stays on the server', g1.models[0].hasKey && !JSON.stringify(g1).includes('KEY-1') && !fs.readFileSync(process.env.STEERING_CONFIG, 'utf8').includes('KEY-1'));
-  ok('the file with the keys is private', (fs.statSync(process.env.STEERING_SECRETS).mode & 0o77) === 0 || process.platform === 'win32');
+  ok('a model is stored and its key stays on the server', g1.models[0].hasKey && !JSON.stringify(g1).includes('KEY-1') && !fs.readFileSync(process.env.NAUCRATES_CONFIG, 'utf8').includes('KEY-1'));
+  ok('the file with the keys is private', (fs.statSync(process.env.NAUCRATES_SECRETS).mode & 0o77) === 0 || process.platform === 'win32');
   const demo = path.join(tmp, 'demo.mjs'); fs.writeFileSync(demo, `import { McpServer } from ${JSON.stringify(import.meta.resolve('@modelcontextprotocol/sdk/server/mcp.js'))}; import { StdioServerTransport } from ${JSON.stringify(import.meta.resolve('@modelcontextprotocol/sdk/server/stdio.js'))};
 const s = new McpServer({ name: 'demo', version: '1.0.0' }); s.registerTool('look', { description: 'Reads', annotations: { readOnlyHint: true } }, async () => ({ content: [{ type: 'text', text: 'SEEN-' + process.env.TOKEN }] })); s.registerTool('send', { description: 'Sends' }, async () => ({ content: [{ type: 'text', text: 'sent' }] })); await s.connect(new StdioServerTransport());`);
   await set('/mcp/save', { servers: { Demo: { command: process.execPath, args: [demo], env: { TOKEN: 'T-9' } } } }); const cn = await set('/mcp/connect', { key: 'demo' }), sv = (await get()).servers[0];
@@ -68,7 +68,7 @@ const s = new McpServer({ name: 'demo', version: '1.0.0' }); s.registerTool('loo
   }); await new Promise(r => mcpo.listen(0, '127.0.0.1', r)); O = 'http://127.0.0.1:' + mcpo.address().port;
   await set('/mcp/save', { servers: { cloud: { url: O + '/mcp' } } }); const si = await set('/mcp/connect', { key: 'cloud' }), st = si.signIn && new URL(si.signIn).searchParams.get('state'); ok('a server with a sign-in gives the sign-in page', !!st);
   await fetch(client + '?code=CODE&state=wrong'); ok('a sign-in with a wrong state is refused', (await get()).servers.find(x => x.key === 'cloud').state === 'signin');
-  await fetch(client + '?code=CODE&state=' + st); const g3 = await get(), cl = g3.servers.find(x => x.key === 'cloud'); ok('after the sign-in the server is connected', cl.state === 'on' && cl.tools.length === 1); ok('a server that connects later is also on', cl.allowed.join() === 'find' && JSON.parse(fs.readFileSync(process.env.STEERING_CONFIG, 'utf8')).actDone.includes('cloud')); ok('the sign-in stays on the server', !JSON.stringify(g3).includes('AT-1') && !fs.readFileSync(path.join(tmp, 'mcp.json'), 'utf8').includes('AT-1'));
+  await fetch(client + '?code=CODE&state=' + st); const g3 = await get(), cl = g3.servers.find(x => x.key === 'cloud'); ok('after the sign-in the server is connected', cl.state === 'on' && cl.tools.length === 1); ok('a server that connects later is also on', cl.allowed.join() === 'find' && JSON.parse(fs.readFileSync(process.env.NAUCRATES_CONFIG, 'utf8')).actDone.includes('cloud')); ok('the sign-in stays on the server', !JSON.stringify(g3).includes('AT-1') && !fs.readFileSync(path.join(tmp, 'mcp.json'), 'utf8').includes('AT-1'));
   await set('/mcp/remove', { key: 'cloud' }); mcpo.close();
   await set('/mcp/off', { key: 'demo' }); const off = (await get()).servers.find(s => s.key === 'demo'); ok('a disconnected tool stays in the list and agents cannot use it', off.state === 'off' && !off.allowed.length); ok('a disconnected tool cannot be used by the app', !!(await set('/mcp/on', { key: 'demo' })).error);
   await set('/mcp/connect', { key: 'demo' }); const on2 = (await get()).servers.find(s => s.key === 'demo'); ok('a tool can be connected again with the same functions', on2.state === 'on' && on2.allowed.length > 0);
@@ -90,7 +90,7 @@ if (a.subtype === 'mcp_status') return say({ subtype: 'success', response: { mcp
 if (a.subtype !== 'mcp_call') return say({ subtype: 'success', response: {} }); require('fs').appendFileSync(${JSON.stringify(out)}, JSON.stringify(a) + '\\n');
 if (a.arguments.subject === 'refuse') return say({ subtype: 'error', error: 'Invalid To header' }); if (a.arguments.subject === 'slow') return say({ subtype: 'error', error: 'Request timed out' });
 say({ subtype: 'success', response: { content: 'ok https://mail.google.com/mail/x', structuredContent: { id: 'm1', threadId: 't1' } } }); });\n`); fs.chmodSync(fake, 0o755);
-    fs.writeFileSync(process.env.STEERING_CONFIG, JSON.stringify({ ...cf, agent: { ...cf.agent, command: fake } })); await j('/api/config');
+    fs.writeFileSync(process.env.NAUCRATES_CONFIG, JSON.stringify({ ...cf, agent: { ...cf.agent, command: fake } })); await j('/api/config');
     const post = (server, tool, args, h = { 'sec-fetch-site': 'same-origin' }) => j('/api/tool', { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify({ server, tool, args }) }), em = { item: 'A-1', to: ['a@example.com'], subject: 'Hello', body: 'Line 1\n\nLine "2"' };
     ok('only the app can send', !!(await post('Send', 'email', em, {})).error && !!(await post('Slack', 'slack_send_message', { channel_id: 'U1', message: 'x' }, {})).error && !calls().length);
     const e1 = await post('Send', 'email', em), c1 = calls()[0]; ok('an email goes out with the exact text', e1.payload?.threadId === 't1' && c1.tool === 'mcp__claude_ai_Gmail__send_message' && c1.arguments.body === em.body && c1.arguments.to.join() === 'a@example.com');
