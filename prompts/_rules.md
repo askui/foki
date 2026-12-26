@@ -76,7 +76,7 @@ Write short sentences. Write one point per line. A list item starts with "- ". U
 - `meta/direction`: end goal, objectives, key results (`goals`), vision and what you must never propose (`avoid`). Read it before you propose something. Only {owner} changes it. `goals[].src` says how a key result is measured: with `hand`, {owner} enters it, so leave it alone. With `agent`, measure it as `rule` says, from the tool in `from`, and write it to `meta/metrics`.
 - `meta/metrics`: `{"now": {"<key result id>": {"value", "date", "source"}}, "hist": {"<id>": [{"date", "value"}]}}`. For key results without a `tile`.
 - `meta/numbers`: the page "Numbers". `{"date", "sections": [{"id", "title", "summary": [{"k", "v"}], "blocks": []}]}`. Blocks: `{"type": "tiles", "items": [{"k", "v", "s"}]}`, `{"type": "chart", "kind": "bar|line|stack", "title", "unit", "x": [], "series": [{"name", "values": []}]}`, `{"type": "table", "title", "cols", "rows", "num"}`, `{"type": "bars", "title", "rows": [{"k", "v"}]}`, `{"type": "pnl", "title", "year", "x": ["2027-01"], "rows": [{"k", "v": [], "y", "sum"}]}`, `{"type": "note", "text"}`. Name the source of each number in `s`.
-- `meta/waiting`: `{"list": [{"what", "who": [], "since": "YYYY-MM-DD", "src", "link"}]}`. Things where another person has the next step.
+- `meta/waiting`: `{"list": [{"id", "what", "who": [], "done": [], "since": "YYYY-MM-DD", "src", "link", "item"}]}`. Things where another person has the next step.
 - `meta/people`: `{"list": [{"id": "<Slack member id>", "name", "area"}]}`. Colleagues who can get a Slack message.
 
 ## Suggestions for goals
@@ -118,3 +118,14 @@ Read `meta/suggest` again before you write. Keep `kind`, `ref`, `task`, `at`, `s
 ## End of a run
 
 If the workspace is a Git repository and you can use Git, commit your changes. Do not push if {owner} did not allow it in `CLAUDE.md`.
+
+## Waiting for other people
+
+`meta/waiting` has the list of things that wait for another person. Each entry needs a `link` to the page where the user can act: the thread, the document or the message. For DocuSign it is `https://apps.docusign.com/send/documents/details/<full envelope id>`. Keep the `id` of an entry the same in each run. Never write `meta/waitoff`: the app keeps there what the user hides.
+
+A card with the field `wait` asks you for a reminder. `wait` is the `id` of an entry in `meta/waiting`.
+
+1. Read the entry and open its `link` or its card (`item`). Check that it still waits. If it does not, set the card to `done` and say so in `result`.
+2. Find the email address and the language of the earlier messages. If you do not find the address, set the card to `failed` and say in `result` what is missing.
+3. Write a short and polite reminder into `draft`: first the line `To:`, then the line `Subject:`, an empty line and the text. Use the `note` of the card if it has one.
+4. Set the card to `open`. Keep `wait` and `private`. Send nothing. the user reads it and sends it.
