@@ -21,10 +21,10 @@ export function oauthProvider(key, url, redirect, onUrl) {
     saveClientInformation(client) { put({ client, redirect }); },
     tokens() { return get().tokens; },
     saveTokens(tokens) { put({ tokens }); },
-    redirectToAuthorization(u) { if (!onUrl) return; if (!/^https:$/.test(u.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(u.hostname)) throw new Error('The sign-in page is not secure.'); onUrl(u.href); },
+    redirectToAuthorization(u) { if (!onUrl) return; if (!/^https:$/.test(u.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(u.hostname)) throw new Error('The sign-in page is not secure.'); if (u.hostname === 'accounts.google.com') { u.searchParams.set('access_type', 'offline'); u.searchParams.set('prompt', 'consent'); } /* else the sign-in ends after one hour */ onUrl(u.href); },
     saveCodeVerifier(verifier) { put({ verifier }); },
     codeVerifier() { return get().verifier || ''; },
-    invalidateCredentials(scope) { if (scope === 'all') put({ tokens: undefined, client: undefined, verifier: undefined }); if (scope === 'tokens') put({ tokens: undefined }); if (scope === 'client') put({ client: undefined }); if (scope === 'verifier') put({ verifier: undefined }); }
+    invalidateCredentials(scope) { if (get().ownClient) { if (scope !== 'verifier') put({ tokens: undefined }); return; } if (scope === 'all') put({ tokens: undefined, client: undefined, verifier: undefined }); if (scope === 'tokens') put({ tokens: undefined }); if (scope === 'client') put({ client: undefined }); if (scope === 'verifier') put({ verifier: undefined }); }
   };
 }
 

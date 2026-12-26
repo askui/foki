@@ -27,6 +27,8 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - Never commit real data, names, tokens or keys.
 - Keep `app/index.html` one file with a plain script.
 - The run ids in `config.default.json` are the ids in the page (`TASK`, `DAILY`, `WEEKLY`).
+- Tools: `toolList()` joins own servers and the tools of a Claude account into one list. `CAT` has the address and the mode (1 token, 2 own OAuth client). `quick()` chooses the way to connect. A disconnected tool is in `toolsOff` of the config: `policy()`, runs and sending leave it out.
+- Key results: `goals[].src` is `hand`, `agent` or empty with a `tile`. `measureFlow()` is the one way to set it.
 - If you change a field of a document, change `prompts/_rules.md`, `server/sample.mjs` and the page together.
 
 ## Design

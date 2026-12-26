@@ -11,13 +11,13 @@ Agents propose work as cards. You approve, reject or add context. An agent then 
 - **Decide.** Each proposal is one card: what happens, why, and the exact text that goes out. You can change the text. In focus mode, you drag a card to the right to approve and to the left to reject.
 - **List.** Write what you need. An agent does it, or it stays on your own list.
 - **Deals.** A small sales board. If you connect a CRM, an agent can keep both equal.
-- **Numbers.** Your numbers, a profit and loss table, and your OKRs with the current value of each key result.
+- **Numbers.** Your numbers with small charts, a profit and loss table, and your OKRs with the progress of each key result.
 - **Activity.** Reports, things that wait for other people, and a log of all decisions.
 - **Runs.** A daily run, a weekly review and your own runs. You start them by hand or with a schedule.
 
 ![An open card with an email that waits for approval](docs/card.png)
 
-![The OKRs with the current value of each key result](docs/okr.png)
+![The numbers with the progress of each key result](docs/overview.png)
 
 ## Install
 
@@ -71,14 +71,28 @@ You can choose another model for each run.
 
 ## Tools
 
-Open Settings, "Tools". You can connect:
+Open Settings, "Tools". The page has two lists: the tools that are connected, and more than 30 tools to explore.
 
-- **MCP servers with a sign-in**, for example Notion, Linear, Sentry or PostHog. Press "Connect" and sign in on the page of the service.
-- **GitHub**, with a personal access token.
-- **Your own MCP server**, with an address or with a command on your computer.
-- **Tools of your Claude account**, for example Gmail, Google Calendar or Slack. You connect them in Claude, and the app uses them through Claude Code.
+![Connected tools and tools to explore](docs/tools.png)
 
-You choose the functions that agents can use, one by one. The switch "Let agents act" turns on all functions, except the ones that send, sign or pay.
+- **Connect:** press "Connect". Most services, for example Notion, Linear, Sentry or PostHog, open their sign-in page. GitHub needs a personal access token.
+- **Services without a direct sign-in**, for example Gmail, Slack or HubSpot: the app shows the possible ways. You can use Zapier, a Claude account or your own OAuth client.
+- **Your own MCP server:** paste an address, a command or a JSON configuration.
+- **Choose what agents can do:** open a tool. One switch turns on reading, one turns on changes, and one turns on deleting and sharing. You can also choose single functions.
+- **Disconnect:** agents cannot use the tool any more. Your choice of functions stays for the next time.
+- **Delete:** the app also deletes the connection, the sign-in and your choice of functions.
+
+The switch "Let agents act" turns on all functions of all tools, except the ones that send, sign or pay.
+
+## Key results
+
+Each key result shows its progress. If a number is missing, press "Measure it" and choose a way:
+
+1. Use a number that is already on the page Numbers.
+2. Let an agent measure it. You choose the tool and say what counts.
+3. Enter the number yourself. The page asks for a new number after 7 days.
+
+![The OKRs with the progress of each key result](docs/okr.png)
 
 ## Safety
 

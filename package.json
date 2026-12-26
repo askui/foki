@@ -1,7 +1,7 @@
 {
   "name": "steering",
   "productName": "Steering",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "One list where you approve the work of your AI agents. Runs on your computer, with your own model and your own MCP servers.",
   "license": "MIT",
   "author": "askui GmbH",

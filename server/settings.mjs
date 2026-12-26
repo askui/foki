@@ -12,7 +12,7 @@ const v1 = u => strip(u).replace(/\/v1$/, '') + '/v1';
 function checkUrl(u) { let x; try { x = new URL(u); } catch { throw bad('Write a full address, for example https://api.example.com/v1.'); } const local = /^(localhost|127\.0\.0\.1|\[::1\]|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|.*\.local)$/.test(x.hostname); if (x.protocol !== 'https:' && !(x.protocol === 'http:' && local)) throw bad('Use an https address. Only a server in your own network can use http.'); if (x.username || x.password) throw bad('Do not write a password into the address.'); return strip(u); }
 
 // The main rule: an agent never sends a message, never signs and never moves money. Tools with such a name stay off. Drafts are fine.
-export const locked = n => { const w = String(n).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean); return OPEN_WRITE.has(w.join('_')) || /(^|_)(send|publish)(_[a-z]+)?_drafts?$/.test(w.join('_')) && !/_message_draft$/.test(w.join('_')) || !w.some(x => /^drafts?$/.test(x)) && w.some(x => /^(send|reply|respond|forward|pay|payment|payout|refund|transfer|sign|publish|purchase|approve|launch|activate|initiate|trigger|invite|schedule)$/.test(x)); };
+export const locked = n => { const w = String(n).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean); return OPEN_WRITE.has(w.join('_')) || /^(execute|run|call|invoke|perform)(_[a-z]+)*_(actions?|write|tools?|request)$/.test(w.join('_')) && !w.includes('read') || /(^|_)(send|publish)(_[a-z]+)?_drafts?$/.test(w.join('_')) && !/_message_draft$/.test(w.join('_')) || !w.some(x => /^drafts?$/.test(x)) && w.some(x => /^(send|reply|respond|forward|pay|payment|payout|refund|transfer|sign|publish|purchase|approve|launch|activate|initiate|trigger|invite|schedule)$/.test(x)); };
 // These tools can do each action of their service, also send or pay. Their name does not say so.
 const OPEN_WRITE = new Set(['execute_write', 'execute_destructive', 'stripe_api_write', 'call_api', 'create_envelope', 'create_envelope_with_documents', 'set_campaign_state', 'sequences_force_next_step', 'meta_ads_write', 'cloudtalk_set_campaign_status',
   // these send, sign or spend money, with a harmless name. Calendar events are not here. The app warns that an event with guests sends an invite.
@@ -54,7 +54,8 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
   const drop = async key => { const c = clients.get(key); clients.delete(key); await c?.close?.().catch(() => { }); };
   const models = () => getConfig().models || [];
   const keyOf = id => readSecrets().models?.[id] || '';
-  const policy = key => (getConfig().allowedTools?.[key] || []).filter(n => !locked(n));
+  const isOff = key => (getConfig().toolsOff || []).includes(key), setOff = (key, off) => { if (isOff(key) !== off) save(c => { c.toolsOff = (c.toolsOff || []).filter(k => k !== key).concat(off ? [key] : []); }); }; // a disconnected tool keeps its settings
+  const policy = key => isOff(key) ? [] : (getConfig().allowedTools?.[key] || []).filter(n => !locked(n));
 
   // ---------- tools of the Claude account ----------
   const isClaude = k => /^claude_ai_/.test(k); let account = { state: 'idle', servers: [] }, asking = null;
@@ -84,7 +85,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
 
   // ---------- MCP servers ----------
   async function open(key, interactive) {
-    const def = servers()[key]; if (!def) throw bad('There is no server "' + key + '".', 404); await drop(key);
+    const def = servers()[key]; if (!def) throw bad('There is no server "' + key + '".', 404); if (isOff(key)) throw Object.assign(bad('This tool is disconnected. Connect it in Tools.'), { code: 'not_connected' }); await drop(key);
     status.set(key, { state: 'connecting', tools: status.get(key)?.tools || [] });
     try {
       const r = await connect(key, def, { redirect: callback(), interactive });
@@ -97,15 +98,15 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
   }
   const allow = (key, names) => save(c => { c.allowedTools = { ...(c.allowedTools || {}), [key]: names.filter(n => !locked(n)) }; });
   // A new server starts with the tools that only read. Every other tool stays off until the person allows it.
-  async function openNew(key) { const r = await open(key, true); if (r.ok && getConfig().allowedTools?.[key] === undefined) allow(key, status.get(key).tools.filter(t => t.readOnly).map(t => t.name)); actAll(); return r; }
+  async function openNew(key) { setOff(key, false); const r = await open(key, true); if (r.ok && getConfig().allowedTools?.[key] === undefined) allow(key, status.get(key).tools.filter(t => t.readOnly).map(t => t.name)); actAll(); return r; }
   const allTools = () => ({ ...Object.fromEntries(Object.keys(servers()).map(k => [k, status.get(k)?.tools || []])), ...Object.fromEntries(account.servers.map(s => [s.key, s.tools])) });
   // With "Let agents act", each tool gets all its functions one time. After that, the person can turn off single functions. A tool that is also connected directly does not count two times.
   function actAll() {
     if (!getConfig().agentsAct) return; const nk = x => x.toLowerCase().replace(/^claude_ai_/, '').replace(/[^a-z0-9]/g, ''), own = Object.keys(servers()).map(nk), done = getConfig().actDone || [];
-    const add = Object.entries(allTools()).filter(([k, l]) => l.length && !done.includes(k) && !(isClaude(k) && own.includes(nk(k)))); if (!add.length) return;
+    const add = Object.entries(allTools()).filter(([k, l]) => l.length && !isOff(k) && !done.includes(k) && !(isClaude(k) && own.includes(nk(k)))); if (!add.length) return;
     save(c => { c.allowedTools = { ...(c.allowedTools || {}), ...Object.fromEntries(add.map(([k, l]) => [k, l.filter(t => !t.locked).map(t => t.name)])) }; c.actDone = [...done, ...add.map(([k]) => k)]; });
   }
-  const mask = (k, d) => ({ key: k, kind: d.url ? 'url' : 'command', target: d.url || [d.command, ...(d.args || [])].join(' '), secrets: Object.keys(d.url ? d.headers || {} : d.env || {}), ...(status.get(k) || { state: 'idle', tools: [] }), allowed: policy(k) });
+  const mask = (k, d) => ({ key: k, kind: d.url ? 'url' : 'command', target: d.url || [d.command, ...(d.args || [])].join(' '), secrets: Object.keys(d.url ? d.headers || {} : d.env || {}), ...(status.get(k) || { state: 'idle', tools: [] }), ...(isOff(k) ? { state: 'off', error: undefined } : {}), allowed: policy(k) });
 
   // ---------- the person, the runs and the sample data ----------
   const cronOk = c => { if (c && !/^[\d*\/,-]+( [\d*\/,-]+){4}$/.test(c)) throw bad('This is not a correct time.'); return c || ''; };
@@ -123,7 +124,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
       save(c => { const l = c.runs || all; c.runs = old ? l.map(r => r.id === id ? e : r) : [...l, e]; }); return { id };
     },
     'POST /runs/remove': b => { const f = ownRun(b.id), all = runs(); save(c => { c.runs = (c.runs || all).filter(r => r.id !== b.id); }); try { fs.unlinkSync(f); } catch { } return { ok: true }; },
-    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key) })) } }; },
+    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
     'POST /claude/check': async () => { await checkClaude(); actAll(); return { ok: account.state !== 'error', error: account.error }; },
     'POST /model/list': async b => { const { m, key } = draft(b), r = await api(m, key, '/models' + (m.format === 'anthropic' ? '?limit=100' : '')); return { models: (r.data || r.models || []).map(x => ({ id: String(x.id || x.name || ''), name: x.display_name || '' })).filter(x => x.id) }; },
     'POST /model/test': test,
@@ -143,10 +144,16 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
         else if (d?.command) add[k] = { command: String(d.command), args: (d.args || []).map(String), ...(Object.keys(d.env || {}).length ? { env: map(d.env) } : {}) };
         else throw bad('The server "' + k + '" needs an address or a command.');
       }
-      const keys = Object.keys(add); if (!keys.length) throw bad('Write an address, a command or a configuration.'); saveServers(s => Object.assign(s, add)); return { keys };
+      const keys = Object.keys(add); if (!keys.length) throw bad('Write an address, a command or a configuration.'); saveServers(s => Object.assign(s, add));
+      for (const [k0, d] of Object.entries(b.servers)) if (d?.client?.id) { const k = keys.length === 1 ? keys[0] : k0; writeSecrets(s => { s.oauth ??= {}; s.oauth[k] = { url: add[k].url, redirect: callback(), ownClient: true, client: { client_id: String(d.client.id).trim(), ...(d.client.secret ? { client_secret: String(d.client.secret).trim() } : {}) } }; }); } // access data that the person made at the service
+      return { keys };
     },
     'POST /mcp/connect': async b => { try { return await openNew(b.key); } catch (e) { return { error: e.message }; } },
-    'POST /mcp/remove': async b => { await drop(b.key); status.delete(b.key); saveServers(s => { delete s[b.key]; }); save(c => { for (const o of [c.allowedTools, c.allowedBefore]) if (o) delete o[b.key]; if (c.actDone) c.actDone = c.actDone.filter(k => k !== b.key); }); writeSecrets(s => { if (s.oauth) delete s.oauth[b.key]; }); return { ok: true }; },
+    // Disconnect: agents and the app do not use the tool any more. A direct connection also loses its sign-in. The choice of functions stays.
+    'POST /mcp/off': async b => { if (!servers()[b.key] && !isClaude(b.key)) throw bad('This tool is not known.'); setOff(b.key, true); if (!isClaude(b.key)) { await drop(b.key); status.delete(b.key); writeSecrets(s => { if (s.oauth?.[b.key]) delete s.oauth[b.key].tokens; }); } return { ok: true }; },
+    // A tool that the Claude account has already: one press and agents can read with it.
+    'POST /mcp/on': b => { const x = account.servers.find(x => x.key === b.key); if (!x) throw bad('This tool is not known. Check the Claude account again.'); setOff(b.key, false); if (getConfig().allowedTools?.[b.key] === undefined) allow(b.key, x.tools.filter(t => t.readOnly).map(t => t.name)); actAll(); return { ok: true }; },
+    'POST /mcp/remove': async b => { await drop(b.key); status.delete(b.key); saveServers(s => { delete s[b.key]; }); save(c => { for (const o of [c.allowedTools, c.allowedBefore]) if (o) delete o[b.key]; if (c.actDone) c.actDone = c.actDone.filter(k => k !== b.key); if (c.toolsOff) c.toolsOff = c.toolsOff.filter(k => k !== b.key); }); writeSecrets(s => { if (s.oauth) delete s.oauth[b.key]; }); return { ok: true }; },
     // The switch "Let agents act". On: all functions that are not locked, for each connected tool and for each tool that comes later. Off: the choice from before comes back.
     'POST /act': b => {
       if (b.on) { if (!getConfig().agentsAct) save(c => { c.agentsAct = true; c.actDone = []; c.allowedBefore = c.allowedTools || {}; }); actAll(); }
@@ -163,7 +170,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
   const known = id => { if (!BUILTIN.some(m => m.id === id) && !models().some(m => m.id === id)) throw bad('This model is not known.'); };
 
   return {
-    has: key => !!servers()[key],
+    has: key => !!servers()[key], isOff,
     handle(method, p, body) { const f = Object.hasOwn(routes, method + ' ' + p) && routes[method + ' ' + p]; if (!f) throw bad('not found', 404); return f(body || {}); },
     async signedIn(q) { // the browser comes back from the sign-in page of a server
       const st = q.get('state'), hit = st && Object.entries(readSecrets().oauth || {}).find(([, o]) => o.state === st), def = hit && servers()[hit[0]];
@@ -178,7 +185,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     resolve(ref) { const m = models().find(x => x.id === ref); return m ? { ...m, key: keyOf(m.id) } : { id: ref, name: BUILTIN.find(b => b.id === ref)?.name || ref, model: ref, format: 'claude' }; },
     // mcp.json for one run: with fresh sign-ins, and the list of allowed tools
     async forRun() {
-      const s = structuredClone(servers());
+      const s = structuredClone(servers()); for (const k of Object.keys(s)) if (isOff(k)) delete s[k];
       await Promise.all(Object.entries(s).map(async ([k, d]) => { if (d.url && !d.type) d.type = 'http'; if (!d.url || !readSecrets().oauth?.[k]?.tokens) return; const c = clients.get(k); await Promise.race([c ? listTools(c) : open(k, false), /* this renews the sign-in */ new Promise(r => setTimeout(r, 15000))]).catch(() => { }); const t = readSecrets().oauth?.[k]; if (t?.url === d.url && t.tokens?.access_token) d.headers = { ...(d.headers || {}), Authorization: 'Bearer ' + t.tokens.access_token }; }));
       return { servers: s, allowed: Object.fromEntries([...Object.keys(s), ...Object.keys(getConfig().allowedTools || {}).filter(isClaude)].map(k => [k, policy(k)])) };
     },
