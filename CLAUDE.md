@@ -44,6 +44,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - Give to a person: `giveRow()` shows the names, `giveTo()` holds the Slack message, `giveFlow()` is the panel with all choices, `doAsk()` sends. A private task always opens the panel first.
 - A dialog with more than one value is one form (`step({fields})`).
 - The server sends the version of `app/` over `/api/events`. An open window loads itself again when nothing is open.
+- Company: `drawCo()` is the tab "Company" of Settings. `coLearn()` makes a task with the type `Suggest` and `setup: true`. The agent reads the tools and writes suggestions into `meta/setup` (stages, runs, tasks, missing tools) and goals into `meta/suggest`. Only the app writes `meta/company`. `suPut()` adds one suggestion and returns its Undo. `coUse()` puts the stages into `DORD`, and the name of the sales page into the sidebar. Never write a stage, a role or a tool of one company into the code: it belongs in `meta/company`.
 - Suggestions: `startSug()` makes a task with the type `Suggest`. The agent writes only into `meta/suggest`. `sugAdd()` writes the accepted ones into `meta/direction`.
 - The app had the name Steering until version 1.1 and Naucrates in version 1.2. `store.mjs` and `main.cjs` still accept the folders `~/.naucrates` and `~/.steering` and the variables `NAUCRATES_*` and `STEERING_*`.
 - If you change a field of a document, change `prompts/_rules.md`, `server/sample.mjs` and the page together.

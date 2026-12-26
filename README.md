@@ -57,10 +57,12 @@ The installers are not signed with a developer certificate yet. This is the reas
 |---|---|
 | **Decide** | All proposals, one card at a time |
 | **List** | Your to-dos and the results of agents. Write what you need, and an agent does it. |
-| **Deals** | A small sales board. An agent can keep it equal with your CRM. |
+| **Deals** | A small sales board. An agent can keep it equal with your CRM. You choose its name and its stages, or you hide it. |
 | **Numbers** | Your numbers with small charts, a profit and loss table, and your OKRs |
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
-| **Settings** | Runs, models, tools and your direction |
+| **Settings** | Your company, runs, models, tools and your direction |
+
+**A setup for your company.** Connect your tools and press "Learn my company". An agent reads your calendar, emails, CRM or invoices and changes nothing there. Then it suggests the stages of your sales, goals, regular runs and first tasks. It also names tools that are missing. You add, change or skip each suggestion. You can start again at each time in Settings, Company.
 
 **Goals from your vision.** An agent suggests objectives and key results that your tools can measure. You add, change or skip each one.
 

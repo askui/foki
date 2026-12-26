@@ -1,6 +1,7 @@
 # Guide
 
 - [First start](#first-start)
+- [Your company](#your-company)
 - [Tools](#tools)
 - [Objectives and key results](#objectives-and-key-results)
 - [Runs](#runs)
@@ -10,12 +11,32 @@
 
 ## First start
 
-The setup asks for 4 things:
+The setup asks for 3 things:
 
 1. **Your name.**
 2. **A folder for agents.** The default is `~/Foki`. A new folder becomes an Obsidian vault with templates and examples. An agent works in this folder and keeps its notes there. An existing folder with notes also works.
 3. **A model.**
-4. **Tools.** You can connect them later.
+
+Then the page "Company" opens.
+
+## Your company
+
+Foki has no fixed idea of how a company works. An agent learns it, and you decide what applies.
+
+1. **Connect tools.** Tools of your Claude account show here too. One press opens them for reading.
+2. **Press "Learn my company".** You write the name, the website and what costs you the most time. The agent reads your tools and your website. Its rules say that it changes nothing there and sends nothing.
+3. **Look at the suggestions.** Each one says why. You add, change or skip it. "Add all" adds everything except the goals, and "Undo" takes it back.
+
+| Suggestion | What happens when you add it |
+|---|---|
+| What the company does | Agents read it before each piece of work |
+| Stages of your sales | The sales page gets these columns and this name. You can also hide the page |
+| Goals | They go to "Direction", with a source for each number |
+| A regular run | It starts at the time that the suggestion shows. Each run uses your model |
+| A first task | It becomes a card in Decide. An agent starts after you approve it |
+| A missing tool | The page "Tools" opens with this tool |
+
+The suggestions get better with each connected tool. Without a tool, it uses your website and your answers only. You can write everything yourself on the same page.
 
 ## Tools
 
