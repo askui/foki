@@ -1,0 +1,41 @@
+# CLAUDE.md: Steering
+
+A local app where a person approves the work of AI agents. Read `README.md` first.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `app/index.html` | The whole page: markup, styles and one plain script |
+| `app/shim.js` | Connects the page to the server: `window.claude` with `db`, `mcp`, `assets` and `settings` |
+| `server/server.mjs` | Static files, JSON database, live updates, tool calls, agent runs, schedule |
+| `server/settings.mjs` | `/api/settings`: setup, runs, models, MCP servers |
+| `server/mcp.mjs` | Connections to MCP servers, with OAuth |
+| `server/send.mjs` | Sends the email, the invite or the Slack message of an approved card |
+| `server/agent.mjs` | The agent for models with the OpenAI chat format |
+| `server/sample.mjs` | Invented sample data. In sample mode no agent starts and nothing is sent |
+| `server/store.mjs` | The folder `~/.steering` with keys and sign-ins |
+| `electron/main.cjs` | The window. It starts the server, or uses one that runs already |
+| `prompts/_rules.md` | The rules that each run gets first. It describes the database |
+| `workspace-template/` | The content of a new folder for agents |
+| `config.default.json` | All settings with their defaults |
+
+## Rules
+
+- Never build a way around the approval. `locked()` in `settings.mjs` keeps functions that send, sign or pay off. Only the page can send (`sec-fetch-site`), and only after a click of the person.
+- The server accepts only requests from this computer. The API never returns a key. Keep both checks.
+- Never commit real data, names, tokens or keys.
+- Keep `app/index.html` one file with a plain script.
+- The run ids in `config.default.json` are the ids in the page (`TASK`, `DAILY`, `WEEKLY`).
+- If you change a field of a document, change `prompts/_rules.md`, `server/sample.mjs` and the page together.
+
+## Design
+
+- White, soft grey and black. No accent colour. Red only says that something is late or wrong.
+- The sidebar has 6 pages. A new part becomes a tab of a page. All pages use the same frame.
+- One main action for each page or card. Use the CSS variables.
+- Texts are short sentences in the active voice. Each part works in light mode, in dark mode and at 375 px.
+
+## Test
+
+`npm test` starts a server with an empty test database. It does not touch your settings or your data.

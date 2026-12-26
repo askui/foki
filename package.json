@@ -1,0 +1,37 @@
+{
+  "name": "steering",
+  "productName": "Steering",
+  "version": "1.0.0",
+  "description": "One list where you approve the work of your AI agents. Runs on your computer, with your own model and your own MCP servers.",
+  "license": "MIT",
+  "author": "askui GmbH",
+  "homepage": "https://github.com/askui/steering",
+  "repository": { "type": "git", "url": "git+https://github.com/askui/steering.git" },
+  "bugs": "https://github.com/askui/steering/issues",
+  "keywords": ["ai-agents", "human-in-the-loop", "mcp", "approvals", "claude-code", "local-first", "electron"],
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "node server/server.mjs --open",
+    "server": "node server/server.mjs",
+    "app": "electron .",
+    "test": "node scripts/selftest.mjs",
+    "dist": "electron-builder --publish never"
+  },
+  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.3" },
+  "devDependencies": { "electron": "^45.8.2", "electron-builder": "^26.18.0" },
+  "engines": { "node": ">=20" },
+  "build": {
+    "appId": "com.askui.steering.app",
+    "productName": "Steering",
+    "asar": false,
+    "files": ["app/**", "server/**", "prompts/**", "workspace-template/**", "electron/main.cjs", "config.default.json", "LICENSE"],
+    "directories": { "buildResources": "electron" },
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "mac": { "category": "public.app-category.productivity", "icon": "electron/icon.icns", "identity": "-", "hardenedRuntime": false, "gatekeeperAssess": false, "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }] },
+    "win": { "icon": "electron/icon.png", "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "linux": { "icon": "electron/icon.png", "category": "Office", "maintainer": "askui GmbH", "target": [{ "target": "AppImage", "arch": ["x64"] }] }
+  }
+}

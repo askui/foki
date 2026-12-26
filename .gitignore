@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/
+config.json
+mcp.json
+.mcp.json
+secrets.json
+.env*
+*.log
+.DS_Store

@@ -1,0 +1,193 @@
+// Steering: local server. No dependencies for the core.
+// It serves the app, keeps the database as JSON files, bridges tool calls and starts agent runs.
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { makeSettings } from './settings.mjs';
+import { HOME, writePrivate } from './store.mjs';
+import { makeSender } from './send.mjs';
+import { sampleDocs, sampleResult } from './sample.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const DATA = process.env.STEERING_DATA || path.join(HOME, 'data');
+const BLOBS = path.join(DATA, 'blobs'), LOGS = path.join(DATA, 'logs'), STATE = path.join(DATA, 'state.json'), CONFIG = process.env.STEERING_CONFIG || path.join(HOME, 'config.json');
+for (const d of [path.join(DATA, 'db'), path.join(DATA, 'sample'), BLOBS, LOGS]) fs.mkdirSync(d, { recursive: true });
+
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+export function loadConfig() {
+  const base = readJson(path.join(ROOT, 'config.default.json'), {});
+  const own = readJson(CONFIG, {});
+  return { ...base, ...own, agent: { ...(base.agent || {}), ...(own.agent || {}) }, runs: own.runs || base.runs || [], tools: { ...(base.tools || {}), ...(own.tools || {}) } };
+}
+let config = loadConfig(), PORT = 4774;
+// The sample data has its own folder. In this mode no agent starts and nothing is sent.
+const dbDir = () => path.join(DATA, config.sample ? 'sample' : 'db'), workspace = () => path.resolve(HOME, home(config.workspace));
+const settings = makeSettings({ configFile: CONFIG, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.resolve(HOME, config.agent.mcpConfig || 'mcp.json'), runs: () => config.runs, checkWorkspace, startSample, promptOf: r => promptFile(r), callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
+function claudeCode() { const command = findCommand(config.agent.command); return /^claude(\.\w+)?$/.test(path.basename(command)) ? { command, cwd: fs.existsSync(workspace()) ? workspace() : HOME } : null; }
+const promptFile = r => { const own = path.resolve(HOME, r.prompt); return fs.existsSync(own) ? own : path.resolve(ROOT, r.prompt); };
+// The workspace is the folder where agents read and write. A new or empty folder gets the template. A folder with files stays as it is.
+function checkWorkspace(p) {
+  const d = path.resolve(HOME, home(p)), no = m => { throw Object.assign(new Error(m), { status: 400 }); };
+  if (d === path.parse(d).root || d === os.homedir()) no('Choose a folder of its own. Agents can change each file in it.'); if (d === HOME || (HOME + path.sep).startsWith(d + path.sep) || d.startsWith(HOME + path.sep)) no('This folder holds the settings of the app. Choose another one.');
+  if (fs.existsSync(d) && !fs.statSync(d).isDirectory()) no('This is a file. Choose a folder.');
+  try { fs.mkdirSync(d, { recursive: true }); if (!fs.readdirSync(d).some(n => n !== '.DS_Store')) fs.cpSync(path.join(ROOT, 'workspace-template'), d, { recursive: true }); } catch (e) { no('The app cannot write in this folder: ' + e.message); } return d;
+}
+function startSample() { const d = path.join(DATA, 'sample'); fs.rmSync(d, { recursive: true, force: true }); state.sample = {}; for (const [k, v] of Object.entries(sampleDocs())) { const f = path.join(d, k + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); } }
+const sender = makeSender({ claude: claudeCode, logFile: path.join(DATA, 'sent.json') });
+process.on('exit', () => { sender.close(); for (const c of running.values()) c?.kill?.(); });
+const state = readJson(STATE, { runs: {} }), lastRuns = () => config.sample ? (state.sample ??= {}) : state.runs;
+const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 1));
+
+// ---------- database: <data>/db/<collection>/<id>.json ----------
+const safe = s => /^[\w.-]{1,120}$/.test(s) && !s.startsWith('.');
+const file = (col, id) => { if (!safe(col) || !safe(id)) throw Object.assign(new Error('bad path'), { status: 400 }); return path.join(dbDir(), col, id + '.json'); };
+const readDoc = (col, id) => readJson(file(col, id), undefined);
+function listCol(col) {
+  if (!safe(col)) return [];
+  let names = []; try { names = fs.readdirSync(path.join(dbDir(), col)); } catch { }
+  const out = [];
+  for (const n of names) if (n.endsWith('.json')) { const d = readJson(path.join(dbDir(), col, n), undefined); if (d && typeof d === 'object') out.push({ id: n.slice(0, -5), data: d }); }
+  return out;
+}
+function writeDoc(col, id, data) {
+  const f = file(col, id); fs.mkdirSync(path.dirname(f), { recursive: true });
+  const tmp = f + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data, null, 1)); fs.renameSync(tmp, f); changed(col);
+}
+
+// ---------- live updates (server-sent events) ----------
+const clients = new Set(); const pending = new Set(); let timer = null;
+function changed(col) { pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
+try { fs.watch(DATA, { recursive: true }, (_e, f) => { const p = String(f || '').split(/[\\/]/); if (p.length === 3 && p[0] === path.basename(dbDir()) && p[2].endsWith('.json')) changed(p[1]); }); } catch { }
+
+// ---------- agent runs ----------
+const runById = id => config.runs.find(r => r.id === id);
+const home = p => String(p || '.').trim().replace(/^~(?=$|[\\/])/, () => os.homedir());
+const fill = (t, v) => String(t).replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m);
+function nextRun(cron, from = new Date()) {
+  if (!cron) return null; const f = cron.trim().split(/\s+/); if (f.length !== 5) return null;
+  const ok = (spec, v, lo, hi) => spec.split(',').some(p => { const [r, st] = p.split('/'), step = +st || 1; let a = lo, b = hi; if (r !== '*') { const [x, y] = r.split('-'); a = +x; b = y === undefined ? (st ? hi : +x) : +y; } return v >= a && v <= b && (v - a) % step === 0; });
+  const d = new Date(from); d.setSeconds(0, 0); d.setMinutes(d.getMinutes() + 1);
+  for (let i = 0; i < 60 * 24 * 370; i++, d.setMinutes(d.getMinutes() + 1))
+    if (ok(f[0], d.getMinutes(), 0, 59) && ok(f[1], d.getHours(), 0, 23) && ok(f[2], d.getDate(), 1, 31) && ok(f[3], d.getMonth() + 1, 1, 12) && ok(f[4].replace(/7/g, '0'), d.getDay(), 0, 6)) return d;
+  return null;
+}
+// A window or a terminal can have a short PATH. Then look in the usual install folders.
+function findCommand(c) {
+  if (/[\\/]/.test(c)) return home(c); const has = d => ['', '.cmd', '.exe'].some(x => fs.existsSync(path.join(d, c + x)));
+  if ((process.env.PATH || '').split(path.delimiter).some(d => d && has(d))) return c; const d = [path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'].find(has); return d ? path.join(d, c) : c;
+}
+const onPath = c => (process.env.PATH || '').split(path.delimiter).some(d => d && ['', '.cmd', '.exe'].some(x => fs.existsSync(path.join(d, c + x))));
+async function fire(id, text, by) {
+  const run = runById(id); if (!run) throw Object.assign(new Error('unknown run ' + id), { code: 'not_found' });
+  if (running.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' });
+  if (config.sample) return sampleRun(id, text);
+  let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
+  running.set(id, null); const m = settings.resolve(run.model || config.agent.model); let mcp; try { mcp = await settings.forRun(); } catch (e) { running.delete(id); throw e; }
+  const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = path.join(LOGS, new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
+  const mcpFile = path.join(os.tmpdir(), 'steering-' + session + '.json'), clean = () => { try { fs.unlinkSync(mcpFile); } catch { } };
+  const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: DATA, workspace: checkWorkspace(config.workspace), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
+  vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|today|now)\}/g, (x, k) => vars[k]);
+  const cwd = vars.workspace, api = m.format === 'openai'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}), ...settings.claudeEnv(m) };
+  if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }
+  else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); if (ok.length) args.push('--allowedTools', ok.join(',')); }
+  const out = fs.openSync(log, 'a'); fs.writeSync(out, `# ${run.name} (${id}), started by ${by}\n# model ${m.name}\n# ${command} ${args.map(a => a.length > 80 ? JSON.stringify(a.slice(0, 80) + '...') : JSON.stringify(a)).join(' ')}\n# cwd ${cwd}\n\n`);
+  const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log } }; saveState();
+  let child;
+  try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = spawn(command, args, { cwd, env: { ...env, STEERING_DATA: DATA }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
+  catch (e) { clean(); finish(id, session, 'FAILED'); throw Object.assign(new Error('The agent did not start: ' + e.message), { code: 'spawn_failed' }); }
+  running.set(id, child);
+  if (api) { child.stdin.on('error', () => { }); child.stdin.end(JSON.stringify({ model: m.model, baseUrl: m.baseUrl, key: m.key, prompt: vars.prompt, workspace: vars.workspace, db: dbDir(), data: DATA, project: ROOT, servers: mcp.servers, allowed: mcp.allowed })); }
+  child.on('error', e => { clean(); try { fs.writeSync(out, '\n# did not start: ' + e.message + '\n'); } catch { } finish(id, session, 'FAILED'); });
+  child.on('exit', code => { clean(); fs.writeSync(out, `\n# exit ${code}\n`); fs.closeSync(out); finish(id, session, child.stopped ? 'STOPPED' : code === 0 ? 'SUCCEEDED' : 'FAILED'); });
+  return { session_id: session, status: 'RUNNING' };
+}
+const running = new Map();
+// The person stops a run. The answer comes after the process ended, so the agent writes nothing after it.
+async function stop(id) {
+  if (!running.has(id)) return { stopped: false }; const child = running.get(id); if (!child) throw Object.assign(new Error('this run is starting'), { code: 'starting' });
+  child.stopped = true; const end = new Promise(r => { child.once('exit', r); child.once('error', r); }); child.kill('SIGTERM'); const t = setTimeout(() => child.kill('SIGKILL'), 4000); await end; clearTimeout(t); return { stopped: true };
+}
+function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); saveState(); } }
+for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING') { st.last_run.status = 'FAILED'; st.last_run.finished_at = new Date().toISOString(); } // the app was closed during a run
+// In the sample mode this takes the place of an agent: it only marks the cards.
+function sampleRun(id, text) {
+  const session = 'sample-' + Date.now().toString(36), lr = { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '' }, docs = [...new Set(text.match(/\b(items|ideas|runs|meta)\/[\w-]+/g) || [])].map(x => x.split('/')); lastRuns()[id] = { last_run: lr }; let stopped = false;
+  const each = (now) => { if (stopped || !config.sample) return; for (const [c, k] of docs) { const d = readDoc(c, k), n = d && sampleResult(c, d, now, () => readDoc('meta', 'deals')); if (n?.deals) writeDoc('meta', 'deals', n.deals); if (n?.doc) writeDoc(c, k, { ...d, ...n.doc }); } };
+  const t1 = setTimeout(() => each(false), 900), t2 = setTimeout(() => { each(true); running.delete(id); if (lr.status === 'RUNNING') { lr.status = 'SUCCEEDED'; lr.finished_at = new Date().toISOString(); } }, 4200);
+  const end = []; running.set(id, { once: (e, f) => end.push(f), kill() { stopped = true; clearTimeout(t1); clearTimeout(t2); running.delete(id); lr.status = 'STOPPED'; lr.finished_at = new Date().toISOString(); for (const f of end) f(); } });
+  return { session_id: session, status: 'RUNNING' };
+}
+const listRuns = () => config.runs.map(r => ({ id: r.id, name: r.name, cron_expression: r.cron || '', enabled: r.enabled !== false, next_run_at: r.enabled !== false && r.cron ? nextRun(r.cron)?.toISOString() || null : null, last_run: lastRuns()[r.id]?.last_run || null }));
+async function scheduled(r) { // the run document takes the report, the same as for a run that the person starts
+  const key = 'r' + Date.now(), d = { task: r.id, by: 'schedule', why: '', at: new Date().toISOString(), items: [], status: 'started', session: '', finished: '', step: '', result: '' }; writeDoc('runs', key, d);
+  try { const x = await fire(r.id, 'This is a scheduled run. The run document is runs/' + key + '. Do the full run.', 'schedule'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); } catch (e) { writeDoc('runs', key, { ...d, status: 'failed', finished: new Date().toISOString(), result: 'The run did not start: ' + e.message }); throw e; }
+}
+let lastTick = Date.now();
+setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (n && n <= now && !config.sample) scheduled(r).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
+
+// ---------- tool calls from the app ----------
+async function callTool(server, tool, args) {
+  if (server === 'Runs') {
+    if (tool === 'list_triggers') return { payload: { data: listRuns(), has_more: false } };
+    if (tool === 'stop_trigger') return { payload: await stop(args.trigger_id) };
+    if (tool === 'fire_trigger') return { payload: await fire(args.trigger_id, args.text || '', 'app') };
+  }
+  if (config.sample) { if (/^(Send|Slack)$/.test(server)) return { payload: server === 'Send' ? { id: 'sample', threadId: 'sample' } : '', content: [] }; throw Object.assign(new Error('The sample data uses no tools.'), { code: 'not_connected' }); }
+  if (server === 'Send') return sender.send(tool, args || {});
+  const map = config.tools[server + '.' + tool] || config.tools[server];
+  if (server === 'Slack' && !(map && settings.has(map.server))) return sender.slack(tool, args || {}); // no own Slack server: use the Claude account
+  if (!map) throw Object.assign(new Error(`"${server}" is not set up. Connect it in Tools.`), { code: 'not_connected' });
+  const a = {}; for (const [k, v] of Object.entries(args || {})) a[(map.args || {})[k] || k] = v;
+  const r = await settings.call(map.server, map.tool || tool, a);
+  if (r?.isError) throw Object.assign(new Error((r.content || []).map(c => c.text).join(' ').slice(0, 300) || 'tool error'), { code: 'tool_error' });
+  return { payload: r?.structuredContent ?? null, content: r?.content || [] };
+}
+
+// ---------- http ----------
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.pdf': 'application/pdf', '.ico': 'image/x-icon' };
+const body = req => new Promise((res, rej) => { const c = []; let n = 0; req.on('data', d => { n += d.length; if (n > 40 * 1048576) { rej(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => res(Buffer.concat(c))); req.on('error', rej); });
+const send = (res, code, data, type = 'application/json') => { const b = Buffer.isBuffer(data) || typeof data === 'string' ? data : JSON.stringify(data); res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(b); };
+
+export function start(port = +process.env.PORT || config.port || 4774) {
+  const server = http.createServer(async (req, res) => {
+    try {
+      const u = new URL(req.url, 'http://x'), p = decodeURIComponent(u.pathname);
+      const host = String(req.headers.host || '').replace(/:\d+$/, ''), origin = req.headers.origin;
+      if (!['localhost', '127.0.0.1', '[::1]'].includes(host) || (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin))) return send(res, 403, { error: 'local use only' });
+      if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write('retry: 2000\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
+      if (p.startsWith('/api/db/')) {
+        const [col, id] = p.slice(8).split('/');
+        if (req.method === 'GET') return id ? send(res, 200, { exists: readDoc(col, id) !== undefined, data: readDoc(col, id) ?? null }) : send(res, 200, { docs: listCol(col) });
+        if (!id) return send(res, 400, { error: 'no id' });
+        if (req.method === 'DELETE') { try { fs.unlinkSync(file(col, id)); } catch { } changed(col); return send(res, 200, { ok: true }); }
+        const d = JSON.parse((await body(req)).toString('utf8') || '{}');
+        if (req.method === 'PUT') { writeDoc(col, id, d); return send(res, 200, { ok: true }); }
+        if (req.method === 'PATCH') { const old = readDoc(col, id); if (old === undefined) return send(res, 404, { error: 'not-found' }); writeDoc(col, id, { ...old, ...d }); return send(res, 200, { ok: true }); }
+      }
+      if (p === '/api/blob' && req.method === 'POST') { const b = await body(req), id = crypto.createHash('sha256').update(b).digest('hex').slice(0, 32), type = String(req.headers['content-type'] || 'application/octet-stream'); fs.writeFileSync(path.join(BLOBS, id), b); fs.writeFileSync(path.join(BLOBS, id + '.type'), type); return send(res, 200, { id, url: '/_blob/' + id, contentType: type, size: b.length }); }
+      if (p.startsWith('/_blob/')) { const id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } return send(res, 200, fs.readFileSync(path.join(BLOBS, id)), type); }
+      if (p === '/api/tool' && req.method === 'POST') { const { server: s, tool, args } = JSON.parse((await body(req)).toString('utf8')); if ((s === 'Send' || tool === 'slack_send_message') && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can send' }); try { return send(res, 200, await callTool(s, tool, args || {})); } catch (e) { return send(res, 200, { error: { code: e.code || 'unknown', message: e.message } }); } }
+      if (p === '/api/tools') return send(res, 200, { servers: [{ server: 'Runs', tools: [{ name: 'fire_trigger' }, { name: 'stop_trigger' }, { name: 'list_triggers' }] }, ...[...new Set(Object.keys(config.tools).map(k => k.split('.')[0]))].map(s => ({ server: s, tools: [] }))] });
+      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'steering', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: workspace(), home: HOME, currency: config.currency || 'EUR', runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
+      if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; return lr?.log && fs.existsSync(lr.log) ? send(res, 200, fs.readFileSync(lr.log), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
+      if (p.startsWith('/api/settings')) { // only the app itself, never another local page
+        if ((origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) || /^(cross-site|same-site)$/.test(req.headers['sec-fetch-site'] || '')) return send(res, 403, { error: 'only the app can change settings' });
+        if (req.method === 'POST' && !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'send JSON' });
+        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; return send(res, 200, await settings.handle(req.method, p.slice(13) || '/', b));
+      }
+      if (p === '/oauth/callback') { let t = 'You are signed in', m = 'You can close this window.'; try { await settings.signedIn(u.searchParams); } catch (e) { t = 'The sign-in did not work'; m = e.message; } const esc = x => String(x).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); return send(res, 200, `<!DOCTYPE html><meta charset="utf-8"><title>${t}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 -apple-system,system-ui,sans-serif;display:grid;place-content:center;height:90vh;text-align:center}h1{font-size:22px;margin:0}</style><h1>${t}</h1><p>${esc(m)}</p>`, 'text/html; charset=utf-8'); }
+      const f = path.join(ROOT, 'app', p === '/' ? 'index.html' : p); if (!f.startsWith(path.join(ROOT, 'app')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return send(res, 404, 'not found', 'text/plain');
+      return send(res, 200, await fsp.readFile(f), TYPES[path.extname(f)] || 'application/octet-stream');
+    } catch (e) { send(res, e.status || 500, { error: e.message }); }
+  });
+  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; console.log('Steering runs at http://localhost:' + server.address().port); r(server); }));
+}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const s = await start(); if (process.argv.includes('--open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open', process.platform === 'win32' ? ['/c', 'start', 'http://localhost:' + s.address().port] : ['http://localhost:' + s.address().port], { stdio: 'ignore', detached: true }).on('error', () => { });
+}

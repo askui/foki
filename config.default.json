@@ -1,0 +1,20 @@
+{
+  "port": 4774,
+  "workspace": "~/Steering",
+  "currency": "EUR",
+  "agent": {
+    "command": "claude",
+    "model": "sonnet",
+    "mcpConfig": "mcp.json",
+    "args": ["-p", "{prompt}", "--model", "{model}", "--mcp-config", "{mcpConfig}", "--add-dir", "{db}", "{data}/blobs", "--permission-mode", "acceptEdits"],
+    "env": {}
+  },
+  "tools": {
+    "Slack": { "server": "slack" }
+  },
+  "runs": [
+    { "id": "run-decisions", "name": "Your decisions", "prompt": "prompts/decisions.md", "cron": "" },
+    { "id": "run-daily", "name": "Daily run", "prompt": "prompts/daily.md", "cron": "", "enabled": false },
+    { "id": "run-weekly", "name": "Weekly review", "prompt": "prompts/weekly.md", "cron": "", "enabled": false }
+  ]
+}
