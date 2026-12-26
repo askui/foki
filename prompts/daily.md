@@ -7,4 +7,5 @@ If the message at the end names a part, do only that part.
 3. **Waiting:** update `meta/waiting`.
 4. **Deals:** if {owner} uses deals, update `meta/deals` and `deals/<slug>` from the connected CRM, the emails and the calendar.
 5. **Numbers:** update `meta/numbers` and `meta/metrics` from the connected tools. Do not touch a number without a source.
-6. **Brief:** write a short brief into `report` of your run document: what is new, what is late and what matters today. Save the same text as `briefs/{today}.md` in the workspace.
+6. **Notes:** if the workspace has the folders `companies` and `meetings`, write a note for each new meeting that has a record, and update the note of its company. Follow the files in `playbooks`.
+7. **Brief:** write a short brief into `report` of your run document: what is new, what is late and what matters today. Save the same text as `briefs/{today}.md` in the workspace.

@@ -17,7 +17,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/store.mjs` | The folder `~/.naucrates` with keys and sign-ins |
 | `electron/main.cjs` | The window. It starts the server, or uses one that runs already |
 | `prompts/_rules.md` | The rules that each run gets first. It describes the database |
-| `workspace-template/` | The content of a new folder for agents |
+| `vault/` | The Obsidian vault that a new folder for agents gets as a copy. Only invented examples. Never put a real note here. |
 | `config.default.json` | All settings with their defaults |
 
 - Security headers: `FRAME` and `PAGE` in `server.mjs`. No page can frame the app, and the page loads nothing from other computers. Only pictures and PDF files open in the browser (`SHOW`). Other files download. Every change needs the same origin and JSON. Only the app page can use a tool (`sec-fetch-site`).

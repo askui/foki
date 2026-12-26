@@ -5,6 +5,7 @@
 - [Objectives and key results](#objectives-and-key-results)
 - [Runs](#runs)
 - [Waiting](#waiting)
+- [The vault](#the-vault)
 - [Files](#files)
 
 ## First start
@@ -12,7 +13,7 @@
 The setup asks for 4 things:
 
 1. **Your name.**
-2. **A folder for agents.** The default is `~/Naucrates`. An agent works in this folder and keeps its notes there. An existing folder with notes also works.
+2. **A folder for agents.** The default is `~/Naucrates`. A new folder becomes an Obsidian vault with templates and examples. An agent works in this folder and keeps its notes there. An existing folder with notes also works.
 3. **A model.**
 4. **Tools.** You can connect them later.
 
@@ -68,6 +69,17 @@ Activity, "Waiting" shows what waits for another person.
 - **Remind** starts an agent that writes an email. It comes to Decide. You read it and send it.
 - **Stop waiting** hides the entry. You can show hidden entries again.
 
+## The vault
+
+The folder for agents is an Obsidian vault. To open it, choose "Open folder as vault" in Obsidian and then your folder, for example `~/Naucrates`. Start with the note `HOME.md`.
+
+- **Write first:** your role and your work in `CLAUDE.md`. Each agent reads this file.
+- **Your own folders:** you can rename, add or delete folders. Then change the table in `CLAUDE.md`.
+- **Tables:** the files in `views/` need Obsidian 1.9 or newer. You need no plugin.
+- **Backup:** you can make the folder a private Git repository. An agent can then commit its changes. Do not make this repository public.
+
+**A folder from an older version:** the app does not change a folder with files. To get the new vault, copy the parts that you want from [`vault/`](../vault) into your folder. Keep your own `CLAUDE.md`, `autonomy.md` and `preferences.md`.
+
 ## Files
 
 | Path | Content |
@@ -77,6 +89,6 @@ Activity, "Waiting" shows what waits for another person.
 | `~/.naucrates/secrets.json` | Keys of models and sign-ins to tools |
 | `~/.naucrates/data/db` | The database. One document is one JSON file. |
 | `~/.naucrates/prompts` | The instructions of your own runs |
-| `~/Naucrates` | The folder for agents |
+| `~/Naucrates` | The folder for agents, an Obsidian vault |
 
 Set `NAUCRATES_HOME` to use another place than `~/.naucrates`.

@@ -95,6 +95,19 @@ You choose for each tool what agents can do. "Disconnect" and "Delete" are on th
 
 ![Connected tools and tools to explore](docs/tools.png)
 
+## The vault
+
+Agents need a memory. Naucrates comes with an [Obsidian](https://obsidian.md) vault in the folder [`vault/`](vault). At the first start, the app copies it to the folder that you choose. The default is `~/Naucrates`.
+
+| Part | Content |
+|---|---|
+| `CLAUDE.md`, `autonomy.md`, `preferences.md` | Who you are, what agents can do, and what they learned from you |
+| `companies/`, `meetings/`, `decisions/`, `playbooks/` and more | One note for each topic. Agents read and update these notes. |
+| `templates/`, `views/` | The form of a new note, and tables of all notes of one kind |
+| `examples/` | A few invented notes. Delete this folder when you do not need it. |
+
+The notes are Markdown files, so the vault also works without Obsidian. Your notes stay in your own folder. Do not write them into the folder `vault/` of this repository. You can also use a vault that you already have: the app does not change the files in it at the start.
+
 ## Safety
 
 - **Sending needs you.** The app sends an email, an invite or a Slack message itself, after you press the button. It waits 10 seconds, so you can undo it. A swipe and an invite ask you first. An agent never gets a function that the app knows as sending, signing or paying.
