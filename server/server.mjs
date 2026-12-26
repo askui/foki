@@ -162,7 +162,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const body = req => new Promise((res, rej) => { const c = []; let n = 0; req.on('data', d => { n += d.length; if (n > 40 * 1048576) { rej(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => res(Buffer.concat(c))); req.on('error', rej); });
 // No other page can show the app in a frame, and the app loads nothing from other computers. So a card cannot send text away in the address of a picture.
 const FRAME = { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'" };
-const PAGE = { 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
+const PAGE = { 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
 const SHOW = /^(image\/(png|jpeg|webp|gif)|application\/pdf)$/; // only these files open in the browser. An agent can write each other type, so it downloads.
 const send = (res, code, data, type = 'application/json', more = {}) => { const b = Buffer.isBuffer(data) || typeof data === 'string' ? data : JSON.stringify(data); res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...FRAME, ...(/^text\/html/.test(type) ? PAGE : {}), ...more }); res.end(b); };
 
