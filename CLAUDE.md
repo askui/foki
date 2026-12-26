@@ -37,6 +37,8 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 
 - White, soft grey and black. No accent colour. Red only says that something is late or wrong.
 - The sidebar has 6 pages. A new part becomes a tab of a page. All pages use the same frame.
+- Reading: a list shows one line for each entry (`trow()`, `runRow()`), with a sign for the state (`mark()`) and the first sentence of the text (`brief()`). The full text opens on demand (`fold()`, `openItem()`). Never print a full result in a list. A closed part must not hide a risk, a failure or a point against a proposal: name it on the row or keep it open.
+- Numbers over time are small charts (`dayBars()`, `runDots()`), without axes. Days that somebody waits are a bar.
 - One main action for each page or card. Use the CSS variables.
 - The page "Decide" shows one large card. Right approves, left rejects: with the mouse, a trackpad, the arrow keys or the buttons. The green is only for the logo.
 - Texts are short sentences in the active voice. Each part works in light mode, in dark mode and at 375 px.

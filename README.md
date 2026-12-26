@@ -105,6 +105,12 @@ Each key result shows its progress. If a number is missing, press "Measure it" a
 
 ![The OKRs with the progress of each key result](docs/okr.png)
 
+## Run history
+
+Each run is one line: what it worked on, the result and the time. Open a line to see its cards and the full result. A sign shows if the run is done or failed.
+
+![The run history with one line for each run](docs/runs.png)
+
 ## Safety
 
 - An agent never gets a function that the app knows as sending, signing or paying. The app checks names and descriptions, so look at the list of functions of a new server yourself.

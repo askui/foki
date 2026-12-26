@@ -34,9 +34,20 @@ export function sampleDocs() {
       { id: 'company', title: 'Company', summary: [{ k: 'Cash', v: '1,940,000 EUR' }, { k: 'Burn per month', v: '118,000 EUR' }, { k: 'Runway', v: '16 months' }], blocks: [{ type: 'tiles', items: [{ k: 'Cash', v: '1,940,000 EUR', s: 'Bank account, yesterday' }, { k: 'Burn per month', v: '118,000 EUR', s: 'Average of the last 3 months' }, { k: 'Runway', v: '16 months', s: 'Cash divided by burn' }] }, { type: 'pnl', title: 'Profit and loss', year: new Date().getFullYear() + '', x: [-6, -5, -4, -3, -2, -1].map(months), rows: [{ k: 'Revenue', v: [29000, 31000, 31000, 33000, 34000, 34000], y: 361000 }, { k: 'Staff', v: [-98000, -98000, -104000, -104000, -109000, -109000], y: -1196000 }, { k: 'Other costs', v: [-41000, -38000, -44000, -40000, -43000, -43000], y: -498000 }, { k: 'Result', sum: true, end: true, v: [-110000, -105000, -117000, -111000, -118000, -118000], y: -1333000 }] }] }] },
     'meta/deals': { date: D(0), deals }, ...Object.fromEntries(deals.map(d => ['deals/' + d.slug, full])),
     'meta/people': { list: [{ name: 'Sam Rivera', id: 'U00000001', area: 'Sales' }, { name: 'Kim Lee', id: 'U00000002', area: 'Finance' }] },
-    'meta/waiting': { list: [{ what: 'Tidewater sends the signed order form', who: ['Noor Haddad'], since: D(-4), src: 'Email' }, { what: 'Delivery confirms the start date for Northwind', who: ['Sam Rivera'], since: D(-1), src: 'Meeting' }] },
+    'meta/waiting': { list: [{ what: 'Tidewater sends the signed order form', who: ['Noor Haddad'], since: D(-4), src: 'Email' }, { what: 'Signature: Frame contract Tidewater.pdf', who: ['Robin Vale'], done: ['Alex Example', 'Noor Haddad'], since: D(-9), src: 'DocuSign' }, { what: 'Delivery confirms the start date for Northwind', who: ['Sam Rivera'], since: D(-1), src: 'Meeting' }] },
+    ...RUNS(),
     'runs/r-sample': { task: 'run-daily', by: 'schedule', why: '', at: T(0, 6), items: [], status: 'done', session: 'sample-0', finished: T(0, 6), step: '', result: '6 new cards. 1 email waits for an answer.', report: '## Today\n\n- **Northwind** asked for the offer. The card is ready.\n- **Tidewater** did not send the signed order form yet. It is 4 days late.\n- The pilot at **Blue Harbor** ends this week.\n\n## Changes since yesterday\n\n| Number | Yesterday | Today |\n|---|---|---|\n| Open pipeline | 753,000 EUR | 843,000 EUR |\n| Open issues | 74 | 71 |' }
   };
+}
+
+// Runs of the last 12 days, so that the history has something to show.
+function RUNS() {
+  const day = [[-1, 0], [-2, 1], [-3, 0], [-5, 0], [-6, 0], [-7, 2], [-8, 0], [-9, 0], [-12, 0]], o = {}, run = (id, task, n, h, min, x) => { const at = T(n, h); o['runs/' + id] = { task, by: 'schedule', why: '', at, items: [], status: 'done', session: id, finished: new Date(Date.parse(at) + min * 6e4).toISOString(), step: '', read: true, ...x }; };
+  for (const [n, bad] of day) run('r-day' + -n, 'run-daily', n, 6, 4, bad === 1 ? { status: 'failed', result: 'The email account refused the sign-in. Connect it again in Tools.' } : { result: (3 - n % 3) + ' new cards. No email waits for an answer.' });
+  run('r-list', 'run-decisions', -1, 15, 6, { by: 'app', items: ['items/T-03'], result: 'T-03 is done: the list has 40 warehouses with the address and the name of the site lead. Nothing was sent.' });
+  run('r-press', 'run-decisions', 0, 6, 3, { by: 'app', items: ['items/T-01'], result: 'T-01 is done: the first draft has 380 words. Two points are open: the launch date and the quote of a customer.' });
+  run('r-week', 'run-weekly', -7, 8, 11, { result: '2 of 3 key results moved. Outbound needs a decision.', report: '## New for you\n\n- The fair in the spring needs a decision this week.\n- 14 old issues can be closed.\n\n## Finished\n\n- The new onboarding page is online.\n- 3 offers went out.\n- The fleet log has no gaps.\n\n## Not done\n\n- The number of started customers: the fleet log has no customer name yet.' });
+  return o;
 }
 
 const NOTE = 'This is sample data, so no agent did this work. With your own data, the agent writes here what it did.';
