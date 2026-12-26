@@ -1,5 +1,5 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg"><img src="docs/logo.svg" alt="Naucrates" width="340"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg"><img src="docs/logo.svg" alt="Foki" width="220"></picture>
 </p>
 
 <p align="center"><b>One list where you approve the work of your AI agents.</b></p>
@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1a1a1a" alt="MIT license"></a>
 </p>
 
-Naucrates is a desktop app for Mac, Windows and Linux. Agents read your tools and propose work as cards. You approve or reject each card. An agent then does the approved work and reports the result.
+Foki is a desktop app for Mac, Windows and Linux. Agents read your tools and propose work as cards. You approve or reject each card. An agent then does the approved work and reports the result.
 
 The app runs on your computer, with your own model and your own MCP servers.
 
@@ -98,7 +98,7 @@ You choose for each tool what agents can do. "Disconnect" and "Delete" are on th
 
 ## The vault
 
-Agents need a memory. Naucrates comes with an [Obsidian](https://obsidian.md) vault in the folder [`vault/`](vault). At the first start, the app copies it to the folder that you choose. The default is `~/Naucrates`.
+Agents need a memory. Foki comes with an [Obsidian](https://obsidian.md) vault in the folder [`vault/`](vault). At the first start, the app copies it to the folder that you choose. The default is `~/Foki`.
 
 | Part | Content |
 |---|---|
@@ -115,7 +115,7 @@ The notes are Markdown files, so the vault also works without Obsidian. Your not
 - **This check has limits.** The app looks at the names of functions. Look at the list of functions of a new server yourself.
 - **Calendar events are an exception.** An event with guests sends an invite at once. If you turn on this function for agents, they can invite people without a card.
 - **Your data stays in files on your computer.** The app has no telemetry and no account. Your model and your connected tools get the data that an agent sends to them.
-- **Your keys** are in the folder `~/.naucrates`, in `secrets.json` and `mcp.json`. The files are not encrypted. On Mac and Linux, only your user can read them.
+- **Your keys** are in the folder `~/.foki`, in `secrets.json` and `mcp.json`. The files are not encrypted. On Mac and Linux, only your user can read them.
 - **Your Claude Code settings also apply.** An agent with a Claude model can use what you allowed in Claude Code itself. The app blocks the send functions that it knows. Check your own permissions there.
 - **The server** accepts only requests from your computer. Other websites cannot change data or start agents.
 
@@ -138,14 +138,12 @@ npm run dist    # builds the installer for your system
 
 The page is one HTML file without a framework. The server has two dependencies: the MCP SDK and the Anthropic SDK. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you send a change.
 
-## Name
+## Earlier names
 
-*Naucrates ductor* is the pilot fish. Sailors saw it in front of their ships and believed that it showed them the way. In this app, agents go first and propose the next step. You decide.
-
-Until version 1.1, the name of the app was Steering. An existing folder `~/.steering` and the variables `STEERING_*` still work.
+The app had the name Steering until version 1.1 and the name Naucrates in version 1.2. The folders `~/.naucrates` and `~/.steering` and the variables `NAUCRATES_*` and `STEERING_*` still work.
 
 ## License
 
-[MIT](LICENSE), made by [AskUI](https://www.askui.com). The license does not cover the names and the logos of AskUI and Naucrates.
+[MIT](LICENSE), made by [AskUI](https://www.askui.com). The license does not cover the names and the logos of AskUI and Foki.
 
-Naucrates is an independent project. Anthropic, OpenAI, Google, Obsidian and the other companies named here do not make, check or support it. Their names belong to them. The app uses the names only to say what it works with.
+Foki is an independent project. Anthropic, OpenAI, Google, Obsidian and the other companies named here do not make, check or support it. Their names belong to them. The app uses the names only to say what it works with.

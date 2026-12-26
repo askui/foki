@@ -1,6 +1,6 @@
 {
   "port": 4774,
-  "workspace": "~/Naucrates",
+  "workspace": "~/Foki",
   "currency": "EUR",
   "agent": {
     "command": "claude",

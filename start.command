@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts Naucrates and opens it in the browser.
+# Starts Foki and opens it in the browser.
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.homebrew/bin:$PATH"
 [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1
 cd "$(dirname "$0")" || exit 1

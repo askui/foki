@@ -13,7 +13,7 @@
 The setup asks for 4 things:
 
 1. **Your name.**
-2. **A folder for agents.** The default is `~/Naucrates`. A new folder becomes an Obsidian vault with templates and examples. An agent works in this folder and keeps its notes there. An existing folder with notes also works.
+2. **A folder for agents.** The default is `~/Foki`. A new folder becomes an Obsidian vault with templates and examples. An agent works in this folder and keeps its notes there. An existing folder with notes also works.
 3. **A model.**
 4. **Tools.** You can connect them later.
 
@@ -53,7 +53,7 @@ Each key result shows its progress. If a number is missing, press "Measure it" a
 
 The app has a run for your decisions, a daily run and a weekly review. You can add your own runs. You start a run by hand or with a schedule. A schedule works only while the app is open.
 
-To change the instructions of a run of the app, copy its file from `prompts/` to `~/.naucrates/prompts/`. The app then uses your copy.
+To change the instructions of a run of the app, copy its file from `prompts/` to `~/.foki/prompts/`. The app then uses your copy.
 
 ## Give work to a person
 
@@ -71,7 +71,7 @@ Activity, "Waiting" shows what waits for another person.
 
 ## The vault
 
-The folder for agents is an Obsidian vault. To open it, choose "Open folder as vault" in Obsidian and then your folder, for example `~/Naucrates`. Start with the note `HOME.md`.
+The folder for agents is an Obsidian vault. To open it, choose "Open folder as vault" in Obsidian and then your folder, for example `~/Foki`. Start with the note `HOME.md`.
 
 - **Write first:** your role and your work in `CLAUDE.md`. Each agent reads this file.
 - **Your own folders:** you can rename, add or delete folders. Then change the table in `CLAUDE.md`.
@@ -84,11 +84,11 @@ The folder for agents is an Obsidian vault. To open it, choose "Open folder as v
 
 | Path | Content |
 |---|---|
-| `~/.naucrates/config.json` | Your settings. They override `config.default.json`. |
-| `~/.naucrates/mcp.json` | Your MCP servers, with the tokens that you entered for them |
-| `~/.naucrates/secrets.json` | Keys of models and sign-ins to tools |
-| `~/.naucrates/data/db` | The database. One document is one JSON file. |
-| `~/.naucrates/prompts` | The instructions of your own runs |
-| `~/Naucrates` | The folder for agents, an Obsidian vault |
+| `~/.foki/config.json` | Your settings. They override `config.default.json`. |
+| `~/.foki/mcp.json` | Your MCP servers, with the tokens that you entered for them |
+| `~/.foki/secrets.json` | Keys of models and sign-ins to tools |
+| `~/.foki/data/db` | The database. One document is one JSON file. |
+| `~/.foki/prompts` | The instructions of your own runs |
+| `~/Foki` | The folder for agents, an Obsidian vault |
 
-Set `NAUCRATES_HOME` to use another place than `~/.naucrates`.
+Set `FOKI_HOME` to use another place than `~/.foki`.
