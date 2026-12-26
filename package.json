@@ -27,7 +27,7 @@
     "appId": "com.askui.naucrates.app",
     "productName": "Naucrates",
     "asar": false,
-    "files": ["app/**", "server/**", "prompts/**", "workspace-template/**", "electron/main.cjs", "config.default.json", "LICENSE"],
+    "files": ["app/**", "server/**", "prompts/**", "vault/**", "electron/main.cjs", "config.default.json", "LICENSE"],
     "directories": { "buildResources": "electron" },
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "mac": { "category": "public.app-category.productivity", "icon": "electron/icon.icns", "identity": "-", "hardenedRuntime": false, "gatekeeperAssess": false, "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }] },

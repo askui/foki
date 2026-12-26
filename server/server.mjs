@@ -32,12 +32,12 @@ const dbDir = () => path.join(DATA, config.sample ? 'sample' : 'db'), workspace 
 const settings = makeSettings({ configFile: CONFIG, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.resolve(HOME, config.agent.mcpConfig || 'mcp.json'), runs: () => config.runs, checkWorkspace, startSample, promptOf: r => promptFile(r), callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
 function claudeCode() { const command = findCommand(config.agent.command); return /^claude(\.\w+)?$/.test(path.basename(command)) ? { command, cwd: fs.existsSync(workspace()) ? workspace() : HOME } : null; }
 const promptFile = r => { const own = path.resolve(HOME, r.prompt); return fs.existsSync(own) ? own : path.resolve(ROOT, r.prompt); };
-// The workspace is the folder where agents read and write. A new or empty folder gets the template. A folder with files stays as it is.
+// The workspace is the folder where agents read and write. A new or empty folder gets a copy of vault/. A folder with files stays as it is.
 function checkWorkspace(p) {
   const d = path.resolve(HOME, home(p)), no = m => { throw Object.assign(new Error(m), { status: 400 }); };
   if (d === path.parse(d).root || d === os.homedir()) no('Choose a folder of its own. Agents can change each file in it.'); if (d === HOME || (HOME + path.sep).startsWith(d + path.sep) || d.startsWith(HOME + path.sep)) no('This folder holds the settings of the app. Choose another one.');
   if (fs.existsSync(d) && !fs.statSync(d).isDirectory()) no('This is a file. Choose a folder.');
-  try { fs.mkdirSync(d, { recursive: true }); if (!fs.readdirSync(d).some(n => n !== '.DS_Store')) fs.cpSync(path.join(ROOT, 'workspace-template'), d, { recursive: true }); } catch (e) { no('The app cannot write in this folder: ' + e.message); } return d;
+  try { fs.mkdirSync(d, { recursive: true }); if (!fs.readdirSync(d).some(n => n !== '.DS_Store')) fs.cpSync(path.join(ROOT, 'vault'), d, { recursive: true }); } catch (e) { no('The app cannot write in this folder: ' + e.message); } return d;
 }
 function startSample() { const d = path.join(DATA, 'sample'); fs.rmSync(d, { recursive: true, force: true }); state.sample = {}; for (const [k, v] of Object.entries(sampleDocs())) { const f = path.join(d, k + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); } }
 const sender = makeSender({ claude: claudeCode, logFile: path.join(DATA, 'sent.json') });

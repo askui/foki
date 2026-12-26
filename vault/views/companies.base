@@ -1,0 +1,31 @@
+filters:
+  and:
+    - 'type == "company"'
+    - '!file.inFolder("templates")'
+properties:
+  file.name:
+    displayName: Note
+  note.status:
+    displayName: Status
+  note.last_contact:
+    displayName: Last contact
+  note.website:
+    displayName: Website
+views:
+  - type: table
+    name: All companies
+    order:
+      - file.name
+      - note.status
+      - note.last_contact
+      - note.website
+  - type: table
+    name: Customers
+    filters:
+      and:
+        - 'status == "customer"'
+    order:
+      - file.name
+      - note.status
+      - note.last_contact
+      - note.website

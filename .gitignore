@@ -8,3 +8,5 @@ secrets.json
 .env*
 *.log
 .DS_Store
+vault/.obsidian/workspace*.json
+vault/.obsidian/plugins/

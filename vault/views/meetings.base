@@ -1,0 +1,21 @@
+filters:
+  and:
+    - 'type == "meeting"'
+    - '!file.inFolder("templates")'
+properties:
+  file.name:
+    displayName: Note
+  note.date:
+    displayName: Date
+  note.company:
+    displayName: Company
+  note.people:
+    displayName: People
+views:
+  - type: table
+    name: All meetings
+    order:
+      - file.name
+      - note.date
+      - note.company
+      - note.people

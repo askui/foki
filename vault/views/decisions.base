@@ -1,0 +1,27 @@
+filters:
+  and:
+    - 'type == "decision"'
+    - '!file.inFolder("templates")'
+properties:
+  file.name:
+    displayName: Note
+  note.date:
+    displayName: Date
+  note.status:
+    displayName: Status
+views:
+  - type: table
+    name: Valid decisions
+    filters:
+      and:
+        - 'status == "valid"'
+    order:
+      - file.name
+      - note.date
+      - note.status
+  - type: table
+    name: All decisions
+    order:
+      - file.name
+      - note.date
+      - note.status
