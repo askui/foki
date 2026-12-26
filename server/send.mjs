@@ -1,16 +1,17 @@
 // Sends what the person approved on a card: an email, an invite or a Slack message. The person's press on the button starts it.
 // The call goes through the connections of the Claude account with "mcp_call" of Claude Code. No model takes part, so nobody can change the text.
 // Agents do not get these functions. locked() in settings.mjs keeps them off.
-import fs from 'node:fs'; import crypto from 'node:crypto'; import { spawn } from 'node:child_process';
+import { launch } from './store.mjs';
+import fs from 'node:fs'; import crypto from 'node:crypto'; 
 const err = (m, code) => Object.assign(new Error(m), { code });
-const SLACK = new Set(['slack_send_message', 'slack_read_channel', 'slack_read_thread']);
+export const SLACK = new Set(['slack_send_message', 'slack_read_channel', 'slack_read_thread']);
 const mail = s => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(s);
 
 export function makeSender({ claude, logFile, idle = 120000, wait = 60000 }) {
   let live = null; const active = new Set();
   function open() {
     if (live) return live; const c = claude(); if (!c) throw err('Claude Code was not found on this computer.', 'not_connected');
-    const p = spawn(c.command, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd: c.cwd, stdio: ['pipe', 'pipe', 'ignore'] }), w = new Map(); let n = 0, buf = '', timer, dead = false;
+    const p = launch(c.command, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd: c.cwd, stdio: ['pipe', 'pipe', 'ignore'] }), w = new Map(); let n = 0, buf = '', timer, dead = false;
     const end = () => { dead = true; if (live === me) live = null; clearTimeout(timer); for (const f of w.values()) f(null); w.clear(); };
     const me = { close: () => { end(); p.kill(); }, ask(request, ms = wait) { clearTimeout(timer); if (dead) return Promise.resolve(null); return new Promise(done => { const id = 'r' + (++n), t = setTimeout(() => { w.delete(id); done(null); }, ms); w.set(id, r => { clearTimeout(t); w.delete(id); if (!w.size) { clearTimeout(timer); timer = setTimeout(me.close, idle); timer.unref?.(); } done(r); }); p.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request }) + '\n'); }); } };
     p.stdin.on('error', () => { }); p.on('error', end); p.on('exit', end);

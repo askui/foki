@@ -20,6 +20,10 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `workspace-template/` | The content of a new folder for agents |
 | `config.default.json` | All settings with their defaults |
 
+- Security headers: `FRAME` and `PAGE` in `server.mjs`. No page can frame the app, and the page loads nothing from other computers. Only pictures and PDF files open in the browser (`SHOW`). Other files download. Every change needs the same origin and JSON. Only the app page can use a tool (`sec-fetch-site`).
+- A Claude run gets a deny list with `--settings` (`denied()`): locked functions and disconnected tools. The rules of the user in Claude Code cannot open them. `claudeLocked` in the config holds the names.
+- `shown()` hides keys in an address or a command. Start a program with `launch()`, never with `spawn()`, because npm on Windows installs a `.cmd` file.
+
 ## Rules
 
 - Never build a way around the approval. `locked()` in `settings.mjs` keeps functions that send, sign or pay off. Only the page can send (`sec-fetch-site`), and only after a click of the person.

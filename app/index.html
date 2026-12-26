@@ -341,7 +341,7 @@ let db=null,mcp=null,ideas=[],items=[],loaded=false,cur=null,skipped=[],edits={}
 const teach=x=>x.status==='rejected'&&x.note&&!x.learned;
 const waiting=()=>items.filter(x=>teach(x)||x.status==='context'||x.status==='approved'&&x.kind!=='you').concat(ideas.filter(x=>x.status==='new')),recent=x=>x.sent&&Date.now()-Date.parse(x.sent)<6e5;
 const LABEL={approved:'Waiting for an agent',context:'Waiting for rework',running:'Agent works on it',done:'Done',failed:'Needs you',rejected:'Rejected',new:'Waiting for an agent'};
-const blob=u=>/^\/_blob\/[\w-]+/.test(u||'')||/^https:\/\//.test(u||'')?u:'',grow=()=>{const d=$('draft');d.style.height='auto';d.style.height=d.scrollHeight+4+'px'};
+const blob=u=>/^\/_blob\/[\w-]+$/.test(u||'')?u:'',webUrl=u=>/^https:\/\//.test(u||'')?u:'',grow=()=>{const d=$('draft');d.style.height='auto';d.style.height=d.scrollHeight+4+'px'};
 const ref=x=>x.isIdea?'ideas/'+x.id:'items/'+x.id;
 const txt=(id,v)=>{$(id).textContent=v||''};
 const isT=x=>/^T-\d+$/.test(x.id),todo=x=>isT(x)&&x.kind==='you'&&x.status==='open'&&!x.ask;
@@ -468,7 +468,7 @@ async function load(d,k){const f=d[k+'File'];
 function say(t){txt('dmsg',t);$('dmsg').hidden=!t}
 function openDoc(d){const no=++docNo;txt('hDoc',d.name);say('');ready={};
   for(const[k,b]of[['pdf','lPdf'],['word','lWord']]){$(b).hidden=!(d[k+'File']||k==='pdf'&&d.pdf);$(b).disabled=true;if(!$(b).hidden)load(d,k).then(f=>{if(no===docNo){ready[k]=f;$(b).disabled=false}},()=>{if(no===docNo){$(b).hidden=true;say('A file for this document did not load. You can read the pages here.')}})}
-  $('dPages').replaceChildren(...(d.pages||[]).filter(blob).map((u,i)=>{const g=document.createElement('img');g.src=u;g.alt='Page '+(i+1);g.loading='lazy';return g}));if(!(d.pages||[]).filter(blob).length){const p=document.createElement('p');p.style.cssText='margin:40px auto;max-width:420px;text-align:center;color:var(--mut)';p.textContent=d.pdf?'This file has no page preview here. Press "Download PDF" to read it.':'This file has no preview here.';$('dPages').append(p);if(!d.pdf&&blob(d.file)){const a=document.createElement('a');a.href=d.file;a.target='_blank';a.rel='noopener';a.textContent='Open the file in a new tab';a.style.cssText='display:block;text-align:center';$('dPages').append(a)}}
+  $('dPages').replaceChildren(...(d.pages||[]).filter(blob).map((u,i)=>{const g=document.createElement('img');g.src=u;g.alt='Page '+(i+1);g.loading='lazy';return g}));if(!(d.pages||[]).filter(blob).length){const p=document.createElement('p');p.style.cssText='margin:40px auto;max-width:420px;text-align:center;color:var(--mut)';p.textContent=d.pdf?'This file has no page preview here. Press "Download PDF" to read it.':'This file has no preview here.';$('dPages').append(p);if(!d.pdf&&(blob(d.file)||webUrl(d.file))){const a=document.createElement('a');a.href=d.file;a.target='_blank';a.rel='noopener';if(blob(d.file))a.download=d.name||'';a.textContent=blob(d.file)?'Download the file':'Open the file in a new tab';a.style.cssText='display:block;text-align:center';$('dPages').append(a)}}
   $('dDoc').showModal();$('dPages').scrollTop=0}
 const DAILY='run-daily',WEEKLY='run-weekly';
 const LOOPS={
@@ -893,6 +893,7 @@ setInterval(()=>{if(!fireAt)return;if(Date.now()>=fireAt)fire();else bar()},500)
 async function sendStep(x,text,note,bad){text=text.trim();const s=x.slack,f=x.flow,at=f?.at||0,nx=f?.steps?.[at+1],now=new Date().toISOString(),ref=db.doc('items/'+x.id);
   if(!text)return bad('Write the message first.');if(text.length>4900)return bad('The message is too long for Slack. Make it shorter than 4,900 characters.');
   if(!mcp)return bad('This view cannot reach Slack. Connect Slack in Tools.');
+  const go=await step({q:'Send this Slack message now?',hint:'To: '+s.name+'\n\n'+(text.length>600?text.slice(0,600)+'...':text),ok:ST.sample?'Send (sample, nothing goes out)':'Send now'});if(!go||busy)return;gClose();
   busy=true;const ask={kind:'approval',name:s.name,slack:s.id,text,at:now,due:x.due||'',ts:'',ch:'',link:'',answer:'',unsure:true};
   const p={at:now,note,learned:'',sent:'',slack:nx?.slack||null,sentTo:[...(x.sentTo||[]),{name:s.name,at:now,text}],...(f?{flow:{...f,at:at+1}}:{})};
   if(nx)Object.assign(p,{after:nx.after||'',draft:nx.draft||'',draftLabel:nx.draftLabel||'',needsNote:''});
@@ -940,7 +941,7 @@ async function decide(status,asDraft){
   if(status==='context'&&!note)return bad('Write what the agent must change or know.');
   if(fresh(x)){if(status==='rejected')return bad('Press "Got it", or write what is wrong and press "Something is wrong".');
     if(status==='approved'){busy=true;const c=$('card');c.style.transform='translate(120%,30px) rotate(16deg)';c.style.opacity=0;try{await Promise.all([db.doc('items/'+x.id).update({filed:true,seenAt:new Date().toISOString()}),new Promise(r=>setTimeout(r,220))]);Object.assign(items.find(i=>i.id===x.id)||{},{filed:true});edits[x.id]=null;skipped=skipped.filter(i=>i!==x.id);cur=null;busy=false;render();if(x.type==='Suggest'){ntab='__goals';go('numbers')}}catch(e){busy=false;c.style.opacity='';bad('This was not saved. Try again.')}return}}
-  if(status==='approved'&&!stuck(x)&&x.slack?.id)return sendStep(x,draft,note,bad);
+  if(status==='approved'&&!stuck(x)&&x.slack?.id){const c=$('card');c.style.transform='';c.style.opacity='';$('tY').style.opacity=0;return sendStep(x,draft,note,bad)}
   const ml=status==='approved'&&!asDraft&&mailOf(x,draft);if(ml){const c=$('card');c.style.transform='';c.style.opacity='';$('tY').style.opacity=0;return sendMail(x,ml,draft,note,bad)}
   busy=true;
   const sk=stuck(x),p={status,note,at:new Date().toISOString(),result:'',sent:'',learned:''};

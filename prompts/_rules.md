@@ -81,7 +81,7 @@ Write short sentences. Write one point per line. A list item starts with "- ". U
 
 ## Suggestions for goals
 
-A card with `type: "Suggest"` asks you for objectives, key results or a way to measure. Write them only into `meta/suggest`. Never write `meta/direction`: {owner} adds what he wants in the app.
+A card with `type: "Suggest"` asks you for objectives, key results or a way to measure. Write them only into `meta/suggest`. Never write `meta/direction`: {owner} adds the good ones in the app.
 
 1. Read `meta/direction` (vision, end goal, objectives, key results, `avoid`), `meta/metrics`, `meta/numbers` and `meta/suggest`. Read notes about the strategy in the workspace, if there are any.
 2. Suggest at most 3 objectives. An objective is one sentence that says what {owner} wants to reach. It has 1 or 2 key results.
@@ -128,4 +128,4 @@ A card with the field `wait` asks you for a reminder. `wait` is the `id` of an e
 1. Read the entry and open its `link` or its card (`item`). Check that it still waits. If it does not, set the card to `done` and say so in `result`.
 2. Find the email address and the language of the earlier messages. If you do not find the address, set the card to `failed` and say in `result` what is missing.
 3. Write a short and polite reminder into `draft`: first the line `To:`, then the line `Subject:`, an empty line and the text. Use the `note` of the card if it has one.
-4. Set the card to `open`. Keep `wait` and `private`. Send nothing. the user reads it and sends it.
+4. Set the card to `open`. Keep its other fields. Send nothing: {owner} reads the text and sends it.
