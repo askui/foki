@@ -19,7 +19,7 @@
     "test": "node scripts/selftest.mjs",
     "dist": "electron-builder --publish never"
   },
-  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.3" },
+  "dependencies": { "@anthropic-ai/sdk": "^1.25.0", "@modelcontextprotocol/sdk": "^1.32.3" },
   "devDependencies": { "electron": "^45.8.2", "electron-builder": "^26.18.0" },
   "overrides": { "tar": "^8.0.2", "minimatch@>=7": "^11.0.8", "semver@>=7": "^7.8.6" },
   "engines": { "node": ">=20" },

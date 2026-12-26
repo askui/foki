@@ -98,7 +98,7 @@ async function fire(id, text, by) {
   const mcpFile = path.join(os.tmpdir(), 'naucrates-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } };
   const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: DATA, workspace: checkWorkspace(config.workspace), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
   vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|today|now)\}/g, (x, k) => vars[k]);
-  const cwd = vars.workspace, api = m.format === 'openai'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}), ...settings.claudeEnv(m) };
+  const cwd = vars.workspace, api = m.format !== 'claude'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}) };
   if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }
   else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); if (ok.length) args.push('--allowedTools', ok.join(',')); if (!args.includes('--settings')) { writePrivate(denyFile, JSON.stringify({ permissions: { deny: await settings.denied().catch(() => []) } })); args.push('--settings', denyFile); } }
   const out = fs.openSync(log, 'a'); fs.writeSync(out, `# ${run.name} (${id}), started by ${by}\n# model ${m.name}\n# ${command} ${args.map(a => a.length > 80 ? JSON.stringify(a.slice(0, 80) + '...') : JSON.stringify(a)).join(' ')}\n# cwd ${cwd}\n\n`);
@@ -107,7 +107,7 @@ async function fire(id, text, by) {
   try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = launch(command, args, { cwd, env: { ...env, NAUCRATES_DATA: DATA }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
   catch (e) { clean(); finish(id, session, 'FAILED'); throw Object.assign(new Error('The agent did not start: ' + e.message), { code: 'spawn_failed' }); }
   running.set(id, child);
-  if (api) { child.stdin.on('error', () => { }); child.stdin.end(JSON.stringify({ model: m.model, baseUrl: m.baseUrl, key: m.key, prompt: vars.prompt, workspace: vars.workspace, db: dbDir(), data: DATA, project: ROOT, servers: mcp.servers, allowed: mcp.allowed })); }
+  if (api) { child.stdin.on('error', () => { }); child.stdin.end(JSON.stringify({ format: m.format, model: m.model, baseUrl: m.baseUrl, key: m.key, prompt: vars.prompt, workspace: vars.workspace, db: dbDir(), data: DATA, project: ROOT, servers: mcp.servers, allowed: mcp.allowed })); }
   child.on('error', e => { clean(); try { fs.writeSync(out, '\n# did not start: ' + e.message + '\n'); } catch { } finish(id, session, 'FAILED'); });
   child.on('exit', code => { clean(); fs.writeSync(out, `\n# exit ${code}\n`); fs.closeSync(out); finish(id, session, child.stopped ? 'STOPPED' : code === 0 ? 'SUCCEEDED' : 'FAILED'); });
   return { session_id: session, status: 'RUNNING' };

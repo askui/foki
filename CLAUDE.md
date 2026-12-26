@@ -12,7 +12,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/settings.mjs` | `/api/settings`: setup, runs, models, MCP servers |
 | `server/mcp.mjs` | Connections to MCP servers, with OAuth |
 | `server/send.mjs` | Sends the email, the invite or the Slack message of an approved card |
-| `server/agent.mjs` | The agent for models with the OpenAI chat format |
+| `server/agent.mjs`, `server/claude.mjs` | The agent for models with an API key: the OpenAI chat format, and the Anthropic format with the official SDK |
 | `server/sample.mjs` | Invented sample data. In sample mode no agent starts and nothing is sent |
 | `server/store.mjs` | The folder `~/.naucrates` with keys and sign-ins |
 | `electron/main.cjs` | The window. It starts the server, or uses one that runs already |
