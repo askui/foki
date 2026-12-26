@@ -43,6 +43,7 @@ export function makeSender({ claude, logFile, idle = 120000, wait = 60000 }) {
   const list = (l, name) => { const a = (l || []).map(s => String(s).trim()).filter(Boolean), no = a.find(s => !mail(s)); if (no) throw err('This address is not correct: ' + no, 'refused'); if (a.length > 30) throw err('Too many addresses in ' + name + '.', 'refused'); return a; };
   return {
     close: () => live?.close(),
+    use: (server, tool, args) => call(server, tool, args), // for serve.mjs, which checks first that the person allowed this function
     slack(tool, args) { if (!SLACK.has(tool)) throw err('The app does not use this function of Slack.', 'refused'); return call('Slack', tool, args).then(r => { const t = r.content.map(c => c.text || '').join('\n'); let p = r.payload; if (p == null) try { p = JSON.parse(t); } catch { p = t; } return { ...r, payload: p }; }); },
     async send(tool, a) {
       if (tool === 'email') {

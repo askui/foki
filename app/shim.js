@@ -32,6 +32,7 @@
   };
   const assets = { async upload(f) { return j('/api/blob', { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f }); } };
   const settings = { get: () => j('/api/settings'), post: (p, d) => j('/api/settings' + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d || {}) }) };
-  const caps = { db, mcp, assets, settings, downloads: null, embed: null };
+  const find = { ask: q => j('/api/find?q=' + encodeURIComponent(q)) }; // the search of the server
+  const caps = { db, mcp, assets, settings, find, downloads: null, embed: null };
   window.claude = { standalone: true, use: async name => caps[name] ?? null };
 })();

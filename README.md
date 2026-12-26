@@ -96,6 +96,20 @@ You choose for each tool what agents can do. "Disconnect" and "Delete" are on th
 
 ![Connected tools and tools to explore](docs/tools.png)
 
+## Foki in Claude and other apps
+
+Foki is also an MCP server. Open Settings, Tools, and press "Connect" at "Use Foki in Claude". Choose Claude Code, the Claude app, or another app with MCP, for example Cursor or Codex. Foki must be open on the same computer.
+
+| The other app can | It cannot |
+|---|---|
+| Search everything, also by day ("tasks yesterday") | Approve or reject a card |
+| Read cards, deals, key results and numbers | See an entry that is marked as private |
+| Add a task to your list | Send, sign or pay |
+| Propose work. The card waits for your decision | Use a function that you did not turn on |
+| Use the functions of your connected tools that you turned on | |
+
+You do not copy a key. "Disconnect all" stops the access of all apps at once. The file `logs/connected-apps.log` in the data folder shows each use. Claude on the web cannot reach Foki, because Foki runs only on your computer. The Linux app file cannot do this yet.
+
 ## The vault
 
 Agents need a memory. Foki comes with an [Obsidian](https://obsidian.md) vault in the folder [`vault/`](vault). At the first start, the app copies it to the folder that you choose. The default is `~/Foki`.

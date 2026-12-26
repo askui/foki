@@ -12,6 +12,8 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/settings.mjs` | `/api/settings`: setup, runs, models, MCP servers |
 | `server/mcp.mjs` | Connections to MCP servers, with OAuth |
 | `server/send.mjs` | Sends the email, the invite or the Slack message of an approved card |
+| `server/find.mjs` | The search over all documents |
+| `server/serve.mjs`, `server/bridge.mjs` | Foki as an MCP server for Claude and other apps |
 | `server/agent.mjs`, `server/claude.mjs` | The agent for models with an API key: the OpenAI chat format, and the Anthropic format with the official SDK |
 | `server/sample.mjs` | Invented sample data. In sample mode no agent starts and nothing is sent |
 | `server/store.mjs` | The folder `~/.foki` with keys and sign-ins |
@@ -32,6 +34,10 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - Keep `app/index.html` one file with a plain script.
 - The run ids in `config.default.json` are the ids in the page (`TASK`, `DAILY`, `WEEKLY`).
 - Tools: `toolList()` joins own servers and the tools of a Claude account into one list. `CAT` has the address and the mode (1 token, 2 own OAuth client). `quick()` chooses the way to connect. A disconnected tool is in `toolsOff` of the config: `policy()`, runs and sending leave it out.
+- Tasks for a key result: `taskFor(g)` is the one form. It sets `goal`, `base` (the value of today) and `wait` (days until the check) on the task. `oEff()` compares the value at the start with the value now, or with the value on the day of the check. After that day the row asks "Did it help?", and the user decides (`oAsk()`). Never open the general dialog `flow()` from a key result.
+- `meta/krhist` has one value for each day for the key results that the app reads or computes itself (`krSave()`). Only the app writes it.
+- Search: `server/find.mjs` is the one search, for the window (`/api/find`) and for `/mcp`. It reads all documents and understands days (`whenOf()`). A new kind of document goes into `build()` and into `fOpen()` of the page.
+- Foki in other apps: `server/serve.mjs` answers MCP at `/mcp`. The other app starts `server/bridge.mjs`, which reads the key from `secrets.json`, so nobody copies a key and the API never returns it. There is no function that approves, sends, signs or pays: keep it so. `foki_use_function` goes through `mayUse()` (`policy()` and `locked()`). Entries with `private` never go to another app. `FOKI_INSIDE` and the deny rule `mcp__foki` keep the app out of its own runs.
 - Key results: `goals[].src` is `hand`, `agent` or empty with a `tile`. `measureFlow()` is the one way to set it.
 - The field "Write what you need" (`#dock`) is one field for all pages. It stays at the same place at the bottom, and it lies over the page. Do not build a second field for new work on a page. "+" adds a file, and the text on the right changes who does it. `lAdd()` saves.
 - One press: each action needs one press, and the way back is "Undo" on the message (`toast()`). A step that nobody can take back (a message, a run) uses `hold()`: it waits 10 seconds, shows "Undo", and writes nothing before that. A swipe, an arrow key and an invite ask first.
