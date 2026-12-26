@@ -80,12 +80,13 @@ The [guide](docs/guide.md) describes tools, goals, runs and files in detail.
 
 | Model | What you need |
 |---|---|
-| Claude | [Claude Code](https://code.claude.com/docs/en/setup) on this computer. The app uses your sign-in there. |
+| Claude with an API key | A key from the [Claude Console](https://platform.claude.com). You pay for what you use. Claude Code is not necessary. |
+| Claude through Claude Code | [Claude Code](https://code.claude.com/docs/en/setup) on this computer. You sign in there with your own account. The app never sees this sign-in. |
 | Models with the OpenAI chat format, for example from OpenAI, Google, Mistral or OpenRouter | An address, a model name and an API key |
-| Models with the Anthropic format | An address, a model name, an API key, and Claude Code on this computer |
+| Other models with the Anthropic format | An address, a model name and an API key |
 | Local models with Ollama or LM Studio | A model that can use tools |
 
-You can choose another model for each run.
+You can choose another model for each run. Runs start by a schedule, so look at the terms of your provider. For Claude, we recommend an API key. Tools of a Claude account, for example Gmail in Claude, work only through Claude Code.
 
 ## Tools
 
@@ -135,7 +136,7 @@ npm run dist    # builds the installer for your system
                              JSON files  <-------------------+
 ```
 
-The page is one HTML file without a framework. The server has one dependency: the MCP SDK. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you send a change.
+The page is one HTML file without a framework. The server has two dependencies: the MCP SDK and the Anthropic SDK. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you send a change.
 
 ## Name
 
@@ -146,3 +147,5 @@ Until version 1.1, the name of the app was Steering. An existing folder `~/.stee
 ## License
 
 [MIT](LICENSE), made by [AskUI](https://www.askui.com). The license does not cover the names and the logos of AskUI and Naucrates.
+
+Naucrates is an independent project. Anthropic, OpenAI, Google, Obsidian and the other companies named here do not make, check or support it. Their names belong to them. The app uses the names only to say what it works with.

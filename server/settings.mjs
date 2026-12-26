@@ -80,7 +80,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
   function draft(b) { const old = models().find(m => m.id === b.id), m = { format: b.format === 'anthropic' ? 'anthropic' : 'openai', baseUrl: checkUrl(b.baseUrl), model: String(b.model || '').trim() }; return { m, old, key: String(b.key || '').trim() || (old && old.baseUrl === m.baseUrl ? keyOf(old.id) : '') }; }
   async function test(b) {
     const { m, key } = draft(b); if (!m.model) throw bad('Choose a model first.'); const t0 = Date.now(), ask = 'Call the tool "ready" now.', schema = { type: 'object', properties: {} }; let tools;
-    if (m.format === 'anthropic') { const r = await api(m, key, '/messages', { model: m.model, max_tokens: 1024, messages: [{ role: 'user', content: ask }], tools: [{ name: 'ready', description: 'Reports that you are ready.', input_schema: schema }] }); tools = (r.content || []).some(c => c.type === 'tool_use'); }
+    if (m.format === 'anthropic') { const r = await api(m, key, '/messages', { model: m.model, max_tokens: 4096, messages: [{ role: 'user', content: ask }], tools: [{ name: 'ready', description: 'Reports that you are ready.', input_schema: schema }] }); tools = (r.content || []).some(c => c.type === 'tool_use'); }
     else { const r = await api(m, key, '/chat/completions', { model: m.model, messages: [{ role: 'user', content: ask }], tools: [{ type: 'function', function: { name: 'ready', description: 'Reports that you are ready.', parameters: schema } }] }); if (!r.choices) throw bad('The answer is not from a chat API. Check the address.'); tools = !!r.choices[0]?.message?.tool_calls?.length; }
     return { ok: true, tools, ms: Date.now() - t0 };
   }
@@ -198,10 +198,6 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
       const s = structuredClone(servers()); for (const k of Object.keys(s)) if (isOff(k)) delete s[k];
       await Promise.all(Object.entries(s).map(async ([k, d]) => { if (d.url && !d.type) d.type = 'http'; if (!d.url || !readSecrets().oauth?.[k]?.tokens) return; const c = clients.get(k); await Promise.race([c ? listTools(c) : open(k, false), /* this renews the sign-in */ new Promise(r => setTimeout(r, 15000))]).catch(() => { }); const t = readSecrets().oauth?.[k]; if (t?.url === d.url && t.tokens?.access_token) d.headers = { ...(d.headers || {}), Authorization: 'Bearer ' + t.tokens.access_token }; }));
       return { servers: s, allowed: Object.fromEntries([...Object.keys(s), ...Object.keys(getConfig().allowedTools || {}).filter(isClaude)].map(k => [k, policy(k)])) };
-    },
-    claudeEnv(m) { // Claude Code can work with each API that has the Anthropic format
-      if (m.format !== 'anthropic') return {}; const all = { ANTHROPIC_DEFAULT_HAIKU_MODEL: m.model, ANTHROPIC_DEFAULT_SONNET_MODEL: m.model, ANTHROPIC_DEFAULT_OPUS_MODEL: m.model };
-      return official(m.baseUrl) ? { ANTHROPIC_API_KEY: m.key } : { ANTHROPIC_BASE_URL: strip(m.baseUrl).replace(/\/v1$/, ''), ANTHROPIC_AUTH_TOKEN: m.key || 'none', ANTHROPIC_API_KEY: '', ...all };
     }
   };
 }
