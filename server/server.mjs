@@ -64,6 +64,9 @@ function writeDoc(col, id, data) {
 // ---------- live updates (server-sent events) ----------
 const clients = new Set(); const pending = new Set(); let timer = null;
 function changed(col) { pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
+// The version of the page. An open window loads itself again when it changes.
+const pageV = () => { try { return ['index.html', 'shim.js'].map(f => Math.round(fs.statSync(path.join(ROOT, 'app', f)).mtimeMs)).join('-'); } catch { return ''; } };
+let vT; try { fs.watch(path.join(ROOT, 'app'), () => { clearTimeout(vT); vT = setTimeout(() => { for (const c of clients) c.write('data: ' + JSON.stringify({ v: pageV() }) + '\n\n'); }, 800); vT.unref?.(); }); } catch { }
 try { fs.watch(DATA, { recursive: true }, (_e, f) => { const p = String(f || '').split(/[\\/]/); if (p.length === 3 && p[0] === path.basename(dbDir()) && p[2].endsWith('.json')) changed(p[1]); }); } catch { }
 
 // ---------- agent runs ----------
@@ -172,7 +175,7 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       const foreign = (origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) || /^(cross-site|same-site)$/.test(req.headers['sec-fetch-site'] || ''), reads = /^(GET|HEAD)$/.test(req.method); // another local page counts as foreign too
       if (!reads && foreign) return send(res, 403, { error: 'only the app can change this' });
       if (!reads && p !== '/api/blob' && !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'send JSON' });
-      if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write('retry: 2000\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
+      if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write('retry: 2000\n\ndata: ' + JSON.stringify({ v: pageV() }) + '\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
       if (p.startsWith('/api/db/')) {
         const [col, id] = p.slice(8).split('/');
         if (req.method === 'GET') return id ? send(res, 200, { exists: readDoc(col, id) !== undefined, data: readDoc(col, id) ?? null }) : send(res, 200, { docs: listCol(col) });

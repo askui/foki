@@ -54,6 +54,12 @@ The app has a run for your decisions, a daily run and a weekly review. You can a
 
 To change the instructions of a run of the app, copy its file from `prompts/` to `~/.naucrates/prompts/`. The app then uses your copy.
 
+## Give work to a person
+
+Open a task and press a name. The app sends a Slack message in your name after 10 seconds. "Undo" stops it. "Change" opens the text, the date and the list of all people.
+
+"Later" on Decide moves a card to the next workday. The key L does the same. The key G opens the list of people.
+
 ## Waiting
 
 Activity, "Waiting" shows what waits for another person.

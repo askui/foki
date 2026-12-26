@@ -97,7 +97,7 @@ You choose for each tool what agents can do. "Disconnect" and "Delete" are on th
 
 ## Safety
 
-- **Sending needs you.** The app sends an email, an invite or a Slack message itself, after you press the button and confirm. An agent never gets a function that the app knows as sending, signing or paying.
+- **Sending needs you.** The app sends an email, an invite or a Slack message itself, after you press the button. It waits 10 seconds, so you can undo it. A swipe and an invite ask you first. An agent never gets a function that the app knows as sending, signing or paying.
 - **This check has limits.** The app looks at the names of functions. Look at the list of functions of a new server yourself.
 - **Calendar events are an exception.** An event with guests sends an invite at once. If you turn on this function for agents, they can invite people without a card.
 - **Your data stays in files on your computer.** The app has no telemetry and no account. Your model and your connected tools get the data that an agent sends to them.

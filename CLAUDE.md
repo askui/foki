@@ -33,6 +33,10 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - The run ids in `config.default.json` are the ids in the page (`TASK`, `DAILY`, `WEEKLY`).
 - Tools: `toolList()` joins own servers and the tools of a Claude account into one list. `CAT` has the address and the mode (1 token, 2 own OAuth client). `quick()` chooses the way to connect. A disconnected tool is in `toolsOff` of the config: `policy()`, runs and sending leave it out.
 - Key results: `goals[].src` is `hand`, `agent` or empty with a `tile`. `measureFlow()` is the one way to set it.
+- One press: each action needs one press, and the way back is "Undo" on the message (`toast()`). A step that nobody can take back (a message, a run) uses `hold()`: it waits 10 seconds, shows "Undo", and writes nothing before that. A swipe, an arrow key and an invite ask first.
+- Give to a person: `giveRow()` shows the names, `giveTo()` holds the Slack message, `giveFlow()` is the panel with all choices, `doAsk()` sends. A private task always opens the panel first.
+- A dialog with more than one value is one form (`step({fields})`).
+- The server sends the version of `app/` over `/api/events`. An open window loads itself again when nothing is open.
 - Suggestions: `startSug()` makes a task with the type `Suggest`. The agent writes only into `meta/suggest`. `sugAdd()` writes the accepted ones into `meta/direction`.
 - The app had the name Steering until version 1.1. `store.mjs` and `main.cjs` still accept the folder `~/.steering` and the variables `STEERING_*`.
 - If you change a field of a document, change `prompts/_rules.md`, `server/sample.mjs` and the page together.
