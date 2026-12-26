@@ -1,4 +1,4 @@
-// Steering: local server. No dependencies for the core.
+// Naucrates: local server. No dependencies for the core.
 // It serves the app, keeps the database as JSON files, bridges tool calls and starts agent runs.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -9,20 +9,21 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
-import { HOME, writePrivate } from './store.mjs';
-import { makeSender } from './send.mjs';
+import { HOME, env, writePrivate, launch } from './store.mjs';
+import { makeSender, SLACK } from './send.mjs';
 import { sampleDocs, sampleResult } from './sample.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const DATA = process.env.STEERING_DATA || path.join(HOME, 'data');
-const BLOBS = path.join(DATA, 'blobs'), LOGS = path.join(DATA, 'logs'), STATE = path.join(DATA, 'state.json'), CONFIG = process.env.STEERING_CONFIG || path.join(HOME, 'config.json');
+const DATA = env('DATA') || path.join(HOME, 'data');
+const BLOBS = path.join(DATA, 'blobs'), LOGS = path.join(DATA, 'logs'), STATE = path.join(DATA, 'state.json'), CONFIG = env('CONFIG') || path.join(HOME, 'config.json');
 for (const d of [path.join(DATA, 'db'), path.join(DATA, 'sample'), BLOBS, LOGS]) fs.mkdirSync(d, { recursive: true });
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 export function loadConfig() {
   const base = readJson(path.join(ROOT, 'config.default.json'), {});
   const own = readJson(CONFIG, {});
+  const dir = n => path.join(os.homedir(), n); if (!own.workspace && !fs.existsSync(dir('Naucrates')) && fs.existsSync(dir('Steering'))) base.workspace = '~/Steering'; // the default before the new name
   return { ...base, ...own, agent: { ...(base.agent || {}), ...(own.agent || {}) }, runs: own.runs || base.runs || [], tools: { ...(base.tools || {}), ...(own.tools || {}) } };
 }
 let config = loadConfig(), PORT = 4774;
@@ -63,6 +64,9 @@ function writeDoc(col, id, data) {
 // ---------- live updates (server-sent events) ----------
 const clients = new Set(); const pending = new Set(); let timer = null;
 function changed(col) { pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
+// The version of the page. An open window loads itself again when it changes.
+const pageV = () => { try { return ['index.html', 'shim.js'].map(f => Math.round(fs.statSync(path.join(ROOT, 'app', f)).mtimeMs)).join('-'); } catch { return ''; } };
+let vT; try { fs.watch(path.join(ROOT, 'app'), () => { clearTimeout(vT); vT = setTimeout(() => { for (const c of clients) c.write('data: ' + JSON.stringify({ v: pageV() }) + '\n\n'); }, 800); vT.unref?.(); }); } catch { }
 try { fs.watch(DATA, { recursive: true }, (_e, f) => { const p = String(f || '').split(/[\\/]/); if (p.length === 3 && p[0] === path.basename(dbDir()) && p[2].endsWith('.json')) changed(p[1]); }); } catch { }
 
 // ---------- agent runs ----------
@@ -78,11 +82,12 @@ function nextRun(cron, from = new Date()) {
   return null;
 }
 // A window or a terminal can have a short PATH. Then look in the usual install folders.
+const WIN = process.platform === 'win32', isFile = f => { try { return fs.statSync(f).isFile(); } catch { return false; } }, withEnd = f => (WIN ? ['.exe', '.cmd', ''] : ['']).map(x => f + x).find(isFile);
 function findCommand(c) {
-  if (/[\\/]/.test(c)) return home(c); const has = d => ['', '.cmd', '.exe'].some(x => fs.existsSync(path.join(d, c + x)));
-  if ((process.env.PATH || '').split(path.delimiter).some(d => d && has(d))) return c; const d = [path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'].find(has); return d ? path.join(d, c) : c;
+  if (/[\\/]/.test(c)) return withEnd(home(c)) || home(c); const inPath = (process.env.PATH || '').split(path.delimiter).filter(Boolean).map(d => withEnd(path.join(d, c))).find(Boolean); if (inPath) return WIN ? inPath : c;
+  return [path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', ...(process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm')] : [])].map(d => withEnd(path.join(d, c))).find(Boolean) || c;
 }
-const onPath = c => (process.env.PATH || '').split(path.delimiter).some(d => d && ['', '.cmd', '.exe'].some(x => fs.existsSync(path.join(d, c + x))));
+const onPath = c => (process.env.PATH || '').split(path.delimiter).some(d => d && !!withEnd(path.join(d, c)));
 async function fire(id, text, by) {
   const run = runById(id); if (!run) throw Object.assign(new Error('unknown run ' + id), { code: 'not_found' });
   if (running.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' });
@@ -90,16 +95,16 @@ async function fire(id, text, by) {
   let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
   running.set(id, null); const m = settings.resolve(run.model || config.agent.model); let mcp; try { mcp = await settings.forRun(); } catch (e) { running.delete(id); throw e; }
   const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = path.join(LOGS, new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
-  const mcpFile = path.join(os.tmpdir(), 'steering-' + session + '.json'), clean = () => { try { fs.unlinkSync(mcpFile); } catch { } };
+  const mcpFile = path.join(os.tmpdir(), 'naucrates-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } };
   const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: DATA, workspace: checkWorkspace(config.workspace), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
   vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|today|now)\}/g, (x, k) => vars[k]);
   const cwd = vars.workspace, api = m.format === 'openai'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}), ...settings.claudeEnv(m) };
   if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }
-  else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); if (ok.length) args.push('--allowedTools', ok.join(',')); }
+  else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); if (ok.length) args.push('--allowedTools', ok.join(',')); if (!args.includes('--settings')) { writePrivate(denyFile, JSON.stringify({ permissions: { deny: await settings.denied().catch(() => []) } })); args.push('--settings', denyFile); } }
   const out = fs.openSync(log, 'a'); fs.writeSync(out, `# ${run.name} (${id}), started by ${by}\n# model ${m.name}\n# ${command} ${args.map(a => a.length > 80 ? JSON.stringify(a.slice(0, 80) + '...') : JSON.stringify(a)).join(' ')}\n# cwd ${cwd}\n\n`);
   const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log } }; saveState();
   let child;
-  try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = spawn(command, args, { cwd, env: { ...env, STEERING_DATA: DATA }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
+  try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = launch(command, args, { cwd, env: { ...env, NAUCRATES_DATA: DATA }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
   catch (e) { clean(); finish(id, session, 'FAILED'); throw Object.assign(new Error('The agent did not start: ' + e.message), { code: 'spawn_failed' }); }
   running.set(id, child);
   if (api) { child.stdin.on('error', () => { }); child.stdin.end(JSON.stringify({ model: m.model, baseUrl: m.baseUrl, key: m.key, prompt: vars.prompt, workspace: vars.workspace, db: dbDir(), data: DATA, project: ROOT, servers: mcp.servers, allowed: mcp.allowed })); }
@@ -118,7 +123,7 @@ for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING
 // In the sample mode this takes the place of an agent: it only marks the cards.
 function sampleRun(id, text) {
   const session = 'sample-' + Date.now().toString(36), lr = { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '' }, docs = [...new Set(text.match(/\b(items|ideas|runs|meta)\/[\w-]+/g) || [])].map(x => x.split('/')); lastRuns()[id] = { last_run: lr }; let stopped = false;
-  const each = (now) => { if (stopped || !config.sample) return; for (const [c, k] of docs) { const d = readDoc(c, k), n = d && sampleResult(c, d, now, () => readDoc('meta', 'deals')); if (n?.deals) writeDoc('meta', 'deals', n.deals); if (n?.doc) writeDoc(c, k, { ...d, ...n.doc }); } };
+  const each = (now) => { if (stopped || !config.sample) return; for (const [c, k] of docs) { const d = readDoc(c, k), n = d && sampleResult(c, d, now, () => readDoc('meta', 'deals')); if (n?.deals) writeDoc('meta', 'deals', n.deals); if (n?.doc) writeDoc(c, k, { ...d, ...n.doc }); if (n?.suggest) writeDoc('meta', 'suggest', { ...readDoc('meta', 'suggest'), ...n.suggest }); } };
   const t1 = setTimeout(() => each(false), 900), t2 = setTimeout(() => { each(true); running.delete(id); if (lr.status === 'RUNNING') { lr.status = 'SUCCEEDED'; lr.finished_at = new Date().toISOString(); } }, 4200);
   const end = []; running.set(id, { once: (e, f) => end.push(f), kill() { stopped = true; clearTimeout(t1); clearTimeout(t2); running.delete(id); lr.status = 'STOPPED'; lr.finished_at = new Date().toISOString(); for (const f of end) f(); } });
   return { session_id: session, status: 'RUNNING' };
@@ -140,6 +145,7 @@ async function callTool(server, tool, args) {
   }
   if (config.sample) { if (/^(Send|Slack)$/.test(server)) return { payload: server === 'Send' ? { id: 'sample', threadId: 'sample' } : '', content: [] }; throw Object.assign(new Error('The sample data uses no tools.'), { code: 'not_connected' }); }
   const gone = { Send: tool === 'email' ? 'Gmail' : 'Google_Calendar', Slack: 'Slack' }[server], away = () => { if (gone && settings.isOff('claude_ai_' + gone)) throw Object.assign(new Error(gone.replace('_', ' ') + ' is disconnected. Connect it in Tools.'), { code: 'not_connected' }); };
+  if (server === 'Slack' && !SLACK.has(tool)) throw Object.assign(new Error('The app does not use this function of Slack.'), { code: 'refused' });
   if (server === 'Send') away();
   if (server === 'Send') return sender.send(tool, args || {});
   const map = config.tools[server + '.' + tool] || config.tools[server];
@@ -154,7 +160,11 @@ async function callTool(server, tool, args) {
 // ---------- http ----------
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.pdf': 'application/pdf', '.ico': 'image/x-icon' };
 const body = req => new Promise((res, rej) => { const c = []; let n = 0; req.on('data', d => { n += d.length; if (n > 40 * 1048576) { rej(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => res(Buffer.concat(c))); req.on('error', rej); });
-const send = (res, code, data, type = 'application/json') => { const b = Buffer.isBuffer(data) || typeof data === 'string' ? data : JSON.stringify(data); res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(b); };
+// No other page can show the app in a frame, and the app loads nothing from other computers. So a card cannot send text away in the address of a picture.
+const FRAME = { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'" };
+const PAGE = { 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
+const SHOW = /^(image\/(png|jpeg|webp|gif)|application\/pdf)$/; // only these files open in the browser. An agent can write each other type, so it downloads.
+const send = (res, code, data, type = 'application/json', more = {}) => { const b = Buffer.isBuffer(data) || typeof data === 'string' ? data : JSON.stringify(data); res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...FRAME, ...(/^text\/html/.test(type) ? PAGE : {}), ...more }); res.end(b); };
 
 export function start(port = +process.env.PORT || config.port || 4774) {
   const server = http.createServer(async (req, res) => {
@@ -162,7 +172,10 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       const u = new URL(req.url, 'http://x'), p = decodeURIComponent(u.pathname);
       const host = String(req.headers.host || '').replace(/:\d+$/, ''), origin = req.headers.origin;
       if (!['localhost', '127.0.0.1', '[::1]'].includes(host) || (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin))) return send(res, 403, { error: 'local use only' });
-      if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write('retry: 2000\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
+      const foreign = (origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) || /^(cross-site|same-site)$/.test(req.headers['sec-fetch-site'] || ''), reads = /^(GET|HEAD)$/.test(req.method); // another local page counts as foreign too
+      if (!reads && foreign) return send(res, 403, { error: 'only the app can change this' });
+      if (!reads && p !== '/api/blob' && !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'send JSON' });
+      if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write('retry: 2000\n\ndata: ' + JSON.stringify({ v: pageV() }) + '\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
       if (p.startsWith('/api/db/')) {
         const [col, id] = p.slice(8).split('/');
         if (req.method === 'GET') return id ? send(res, 200, { exists: readDoc(col, id) !== undefined, data: readDoc(col, id) ?? null }) : send(res, 200, { docs: listCol(col) });
@@ -173,14 +186,13 @@ export function start(port = +process.env.PORT || config.port || 4774) {
         if (req.method === 'PATCH') { const old = readDoc(col, id); if (old === undefined) return send(res, 404, { error: 'not-found' }); writeDoc(col, id, { ...old, ...d }); return send(res, 200, { ok: true }); }
       }
       if (p === '/api/blob' && req.method === 'POST') { const b = await body(req), id = crypto.createHash('sha256').update(b).digest('hex').slice(0, 32), type = String(req.headers['content-type'] || 'application/octet-stream'); fs.writeFileSync(path.join(BLOBS, id), b); fs.writeFileSync(path.join(BLOBS, id + '.type'), type); return send(res, 200, { id, url: '/_blob/' + id, contentType: type, size: b.length }); }
-      if (p.startsWith('/_blob/')) { const id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } return send(res, 200, fs.readFileSync(path.join(BLOBS, id)), type); }
-      if (p === '/api/tool' && req.method === 'POST') { const { server: s, tool, args } = JSON.parse((await body(req)).toString('utf8')); if ((s === 'Send' || tool === 'slack_send_message') && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can send' }); try { return send(res, 200, await callTool(s, tool, args || {})); } catch (e) { return send(res, 200, { error: { code: e.code || 'unknown', message: e.message } }); } }
+      if (p.startsWith('/_blob/')) { const id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } const b = fs.readFileSync(path.join(BLOBS, id)), h = b.toString('latin1', 0, 8); type = h.startsWith('%PDF-') ? 'application/pdf' : h.startsWith('\x89PNG') ? 'image/png' : h.startsWith('\xff\xd8\xff') ? 'image/jpeg' : type.split(';')[0].trim().toLowerCase(); return send(res, 200, b, ...(SHOW.test(type) ? [type] : ['application/octet-stream', { 'content-disposition': 'attachment', 'content-security-policy': "sandbox; default-src 'none'" }])); }
+      if (p === '/api/tool' && req.method === 'POST') { const { server: s, tool, args } = JSON.parse((await body(req)).toString('utf8')); if (s !== 'Runs' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can use a tool' }); try { return send(res, 200, await callTool(s, tool, args || {})); } catch (e) { return send(res, 200, { error: { code: e.code || 'unknown', message: e.message } }); } }
       if (p === '/api/tools') return send(res, 200, { servers: [{ server: 'Runs', tools: [{ name: 'fire_trigger' }, { name: 'stop_trigger' }, { name: 'list_triggers' }] }, ...[...new Set(Object.keys(config.tools).map(k => k.split('.')[0]))].map(s => ({ server: s, tools: [] }))] });
-      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'steering', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: workspace(), home: HOME, currency: config.currency || 'EUR', runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
+      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'naucrates', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: workspace(), home: HOME, currency: config.currency || 'EUR', runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
       if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; return lr?.log && fs.existsSync(lr.log) ? send(res, 200, fs.readFileSync(lr.log), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
       if (p.startsWith('/api/settings')) { // only the app itself, never another local page
-        if ((origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) || /^(cross-site|same-site)$/.test(req.headers['sec-fetch-site'] || '')) return send(res, 403, { error: 'only the app can change settings' });
-        if (req.method === 'POST' && !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'send JSON' });
+        if (foreign) return send(res, 403, { error: 'only the app can change settings' });
         const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; return send(res, 200, await settings.handle(req.method, p.slice(13) || '/', b));
       }
       if (p === '/oauth/callback') { let t = 'You are signed in', m = 'You can close this window.'; try { await settings.signedIn(u.searchParams); } catch (e) { t = 'The sign-in did not work'; m = e.message; } const esc = x => String(x).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); return send(res, 200, `<!DOCTYPE html><meta charset="utf-8"><title>${t}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 -apple-system,system-ui,sans-serif;display:grid;place-content:center;height:90vh;text-align:center}h1{font-size:22px;margin:0}</style><h1>${t}</h1><p>${esc(m)}</p>`, 'text/html; charset=utf-8'); }
@@ -188,7 +200,7 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       return send(res, 200, await fsp.readFile(f), TYPES[path.extname(f)] || 'application/octet-stream');
     } catch (e) { send(res, e.status || 500, { error: e.message }); }
   });
-  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; console.log('Steering runs at http://localhost:' + server.address().port); r(server); }));
+  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; console.log('Naucrates runs at http://localhost:' + server.address().port); r(server); }));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await start(); if (process.argv.includes('--open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open', process.platform === 'win32' ? ['/c', 'start', 'http://localhost:' + s.address().port] : ['http://localhost:' + s.address().port], { stdio: 'ignore', detached: true }).on('error', () => { });

@@ -24,7 +24,7 @@
   const doc = p => { const [col, id] = p.split('/'), url = '/api/db/' + col + '/' + encodeURIComponent(id), send = (m, d) => j(url, { method: m, headers: { 'content-type': 'application/json' }, body: d === undefined ? undefined : JSON.stringify(d) }).then(() => { refresh(col); });
     return { id, path: p, get: async () => { const r = await j(url); return snap(id, r.exists ? r.data : null); }, set: d => send('PUT', d), update: d => send('PATCH', d), delete: () => send('DELETE') }; };
   const db = { doc, collection: c => query(c) };
-  const es = new EventSource('/api/events'); es.onmessage = e => { try { for (const c of JSON.parse(e.data).cols || []) refresh(c); } catch { } };
+  const es = new EventSource('/api/events'); let ver = ''; es.onmessage = e => { try { const m = JSON.parse(e.data); for (const c of m.cols || []) refresh(c); if (m.v) { if (ver && ver !== m.v) dispatchEvent(new Event('app-update')); ver = m.v; } } catch { } };
   es.onopen = () => { for (const c of listeners.keys()) refresh(c); };
   const mcp = {
     listTools: () => j('/api/tools'),

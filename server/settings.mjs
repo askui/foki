@@ -1,6 +1,6 @@
 // Settings of the app: models (Claude Code or any API) and MCP servers. Keys never go back to the page.
-import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process';
-import { HOME, readSecrets, writeSecrets, writePrivate } from './store.mjs';
+import fs from 'node:fs'; import path from 'node:path';
+import { launch, HOME, readSecrets, writeSecrets, writePrivate } from './store.mjs';
 import { connect, finishSignIn, listTools } from './mcp.mjs';
 
 const bad = (m, status = 400) => Object.assign(new Error(m), { status });
@@ -12,7 +12,9 @@ const v1 = u => strip(u).replace(/\/v1$/, '') + '/v1';
 function checkUrl(u) { let x; try { x = new URL(u); } catch { throw bad('Write a full address, for example https://api.example.com/v1.'); } const local = /^(localhost|127\.0\.0\.1|\[::1\]|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|.*\.local)$/.test(x.hostname); if (x.protocol !== 'https:' && !(x.protocol === 'http:' && local)) throw bad('Use an https address. Only a server in your own network can use http.'); if (x.username || x.password) throw bad('Do not write a password into the address.'); return strip(u); }
 
 // The main rule: an agent never sends a message, never signs and never moves money. Tools with such a name stay off. Drafts are fine.
-export const locked = n => { const w = String(n).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean); return OPEN_WRITE.has(w.join('_')) || /^(execute|run|call|invoke|perform)(_[a-z]+)*_(actions?|write|tools?|request)$/.test(w.join('_')) && !w.includes('read') || /(^|_)(send|publish)(_[a-z]+)?_drafts?$/.test(w.join('_')) && !/_message_draft$/.test(w.join('_')) || !w.some(x => /^drafts?$/.test(x)) && w.some(x => /^(send|reply|respond|forward|pay|payment|payout|refund|transfer|sign|publish|purchase|approve|launch|activate|initiate|trigger|invite|schedule)$/.test(x)); };
+export const locked = n => { const w = String(n).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean); return OPEN_WRITE.has(w.join('_')) || [...OPEN_WRITE].some(x => x !== 'create_card' && w.join('_').endsWith('_' + x)) || !w.some(x => /^drafts?$/.test(x)) && SENDS.test(w.join('_')) || /^(execute|run|call|invoke|perform)(_[a-z]+)*_(actions?|write|tools?|request)$/.test(w.join('_')) && !w.includes('read') || /(^|_)(send|publish)(_[a-z]+)?_drafts?$/.test(w.join('_')) && !/_message_draft$/.test(w.join('_')) || !w.some(x => /^drafts?$/.test(x)) && w.some(x => /^(send|reply|respond|forward|pay|payment|payout|refund|transfer|sign|publish|purchase|approve|launch|activate|initiate|trigger|invite|schedule)$/.test(x)); };
+// Names that say "post", "create" or "add" and still reach people or spend money.
+const SENDS = new RegExp(['(^|_)(post|create|submit|broadcast)(_[a-z]+)*_(messages?|tweets?|posts?|sms|e?mails?|dms?|replies)$', '(^|_)add(_[a-z]+)*_(messages?|tweets?|sms|replies)$', '(^|_)post_(to|in|on)(_|$)', '^tweet(_|$)', '(^|_)(place|submit|create)(_[a-z]+)*_orders?$', '(^|_)(buy|finalize)(_|$)', '(^|_)(create_checkout|checkout_(session|cart|order))', '^checkout$'].join('|'));
 // These tools can do each action of their service, also send or pay. Their name does not say so.
 const OPEN_WRITE = new Set(['execute_write', 'execute_destructive', 'stripe_api_write', 'call_api', 'create_envelope', 'create_envelope_with_documents', 'set_campaign_state', 'sequences_force_next_step', 'meta_ads_write', 'cloudtalk_set_campaign_status',
   // these send, sign or spend money, with a harmless name. Calendar events are not here. The app warns that an event with guests sends an invite.
@@ -31,7 +33,7 @@ export function risk(key, name, readOnly) {
 export const claudeKey = n => 'claude_ai_' + n.replace(/^claude\.ai /, '').replace(/[^\w-]/g, '_').replace(/_+/g, '_');
 export function claudeTools(command, cwd, ms = 45000) {
   return new Promise((yes, no) => {
-    const c = spawn(command, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] }), t0 = Date.now(); let buf = '', last = [], timer, over = false;
+    const c = launch(command, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] }), t0 = Date.now(); let buf = '', last = [], timer, over = false;
     const end = (f, v) => { if (over) return; over = true; clearTimeout(timer); clearTimeout(stop); c.kill(); f(v); }, ask = q => c.stdin.write(JSON.stringify({ type: 'control_request', request_id: String(Math.random()), request: { subtype: q } }) + '\n'), stop = setTimeout(() => last.length ? end(yes, last) : end(no, new Error('Claude did not answer in time.')), ms);
     c.stdin.on('error', () => { }); c.on('error', () => end(no, new Error('Claude Code was not found on this computer.'))); c.on('exit', () => end(no, new Error('Claude Code stopped. Sign in to Claude Code in a terminal first.')));
     c.stdout.on('data', d => {
@@ -61,7 +63,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
   const isClaude = k => /^claude_ai_/.test(k); let account = { state: 'idle', servers: [] }, asking = null;
   const checkClaude = () => asking ??= (async () => {
     const c = claude(); if (!c) { account = { state: 'none', servers: [] }; return; } account = { ...account, state: 'loading' };
-    try { const l = await claudeTools(c.command, c.cwd); account = { state: 'on', servers: l.map(x => ({ key: claudeKey(x.name), name: x.name.replace(/^claude\.ai /, ''), state: x.status === 'connected' ? 'on' : x.status === 'needs-auth' ? 'signin' : 'error', tools: (x.tools || []).map(t => ({ name: t.name, title: '', description: '', readOnly: t.annotations?.readOnly === true, locked: locked(t.name), risk: risk(claudeKey(x.name), t.name, t.annotations?.readOnly === true) })) })) }; }
+    try { const l = await claudeTools(c.command, c.cwd); account = { state: 'on', servers: l.map(x => ({ key: claudeKey(x.name), name: x.name.replace(/^claude\.ai /, ''), state: x.status === 'connected' ? 'on' : x.status === 'needs-auth' ? 'signin' : 'error', tools: (x.tools || []).map(t => ({ name: t.name, title: '', description: '', readOnly: t.annotations?.readOnly === true, locked: locked(t.name), risk: risk(claudeKey(x.name), t.name, t.annotations?.readOnly === true) })) })) }; const lk = Object.fromEntries(account.servers.map(x => [x.key, x.tools.filter(t => t.locked).map(t => t.name)])); if (JSON.stringify(lk) !== JSON.stringify(getConfig().claudeLocked)) save(c => { c.claudeLocked = lk; }); }
     catch (e) { account = { ...account, state: 'error', error: e.message }; }
   })().finally(() => { asking = null; });
 
@@ -106,7 +108,9 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     const add = Object.entries(allTools()).filter(([k, l]) => l.length && !isOff(k) && !done.includes(k) && !(isClaude(k) && own.includes(nk(k)))); if (!add.length) return;
     save(c => { c.allowedTools = { ...(c.allowedTools || {}), ...Object.fromEntries(add.map(([k, l]) => [k, l.filter(t => !t.locked).map(t => t.name)])) }; c.actDone = [...done, ...add.map(([k]) => k)]; });
   }
-  const mask = (k, d) => ({ key: k, kind: d.url ? 'url' : 'command', target: d.url || [d.command, ...(d.args || [])].join(' '), secrets: Object.keys(d.url ? d.headers || {} : d.env || {}), ...(status.get(k) || { state: 'idle', tools: [] }), ...(isOff(k) ? { state: 'off', error: undefined } : {}), allowed: policy(k) });
+  // An address or a command can hold a key. The page gets only the parts that name the server.
+  const shown = d => { if (d.url) try { const u = new URL(d.url); return u.origin + u.pathname.split('/').map(x => x.length > 15 && /\d/.test(x) ? '***' : x).join('/').replace(/\/$/, ''); } catch { return ''; } const a = d.args || [], i = a.findIndex(x => !/^-/.test(x)), n = i >= 0 && a.slice(0, i).every(x => /^(-y|--yes|-m|run|exec)$/.test(x)) && !/=/.test(a[i]) ? a[i] : ''; return [path.basename(String(d.command)), n].filter(Boolean).join(' '); };
+  const mask = (k, d) => ({ key: k, kind: d.url ? 'url' : 'command', target: shown(d), secrets: Object.keys(d.url ? d.headers || {} : d.env || {}), ...(status.get(k) || { state: 'idle', tools: [] }), ...(isOff(k) ? { state: 'off', error: undefined } : {}), allowed: policy(k) });
 
   // ---------- the person, the runs and the sample data ----------
   const cronOk = c => { if (c && !/^[\d*\/,-]+( [\d*\/,-]+){4}$/.test(c)) throw bad('This is not a correct time.'); return c || ''; };
@@ -184,6 +188,12 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     },
     resolve(ref) { const m = models().find(x => x.id === ref); return m ? { ...m, key: keyOf(m.id) } : { id: ref, name: BUILTIN.find(b => b.id === ref)?.name || ref, model: ref, format: 'claude' }; },
     // mcp.json for one run: with fresh sign-ins, and the list of allowed tools
+    // What a Claude run can never use, also if the person allowed it in Claude Code itself: locked functions and disconnected tools.
+    async denied() {
+      if (claude() && !getConfig().claudeLocked) await checkClaude(); const n = k => 'mcp__' + k.replace(/[^\w-]/g, '_'), c = getConfig(), l = { ...(c.claudeLocked || {}) };
+      for (const [k, t] of Object.entries(allTools())) l[k] = [...new Set([...(l[k] || []), ...t.map(x => x.name).filter(locked)])];
+      return [...(c.toolsOff || []).map(n), ...Object.entries(l).filter(([k]) => !isOff(k)).flatMap(([k, t]) => t.map(x => n(k) + '__' + x))];
+    },
     async forRun() {
       const s = structuredClone(servers()); for (const k of Object.keys(s)) if (isOff(k)) delete s[k];
       await Promise.all(Object.entries(s).map(async ([k, d]) => { if (d.url && !d.type) d.type = 'http'; if (!d.url || !readSecrets().oauth?.[k]?.tokens) return; const c = clients.get(k); await Promise.race([c ? listTools(c) : open(k, false), /* this renews the sign-in */ new Promise(r => setTimeout(r, 15000))]).catch(() => { }); const t = readSecrets().oauth?.[k]; if (t?.url === d.url && t.tokens?.access_token) d.headers = { ...(d.headers || {}), Authorization: 'Bearer ' + t.tokens.access_token }; }));

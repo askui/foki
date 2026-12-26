@@ -15,7 +15,7 @@ export function oauthProvider(key, url, redirect, onUrl) {
   const put = p => writeSecrets(s => { s.oauth ??= {}; s.oauth[key] = { ...(s.oauth[key]?.url === url ? s.oauth[key] : {}), url, ...p }; });
   return {
     get redirectUrl() { return redirect; },
-    get clientMetadata() { return { client_name: 'Steering', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }; },
+    get clientMetadata() { return { client_name: 'Naucrates', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }; },
     state() { const v = crypto.randomUUID(); put({ state: v }); return v; },
     clientInformation() { const o = get(); return o.client && o.redirect === redirect ? o.client : undefined; },
     saveClientInformation(client) { put({ client, redirect }); },
@@ -30,7 +30,7 @@ export function oauthProvider(key, url, redirect, onUrl) {
 
 // Connects to one server of mcp.json. Returns { client } or { signIn: url } when the person must sign in first.
 export async function connect(key, def, { redirect = 'http://localhost:4774/oauth/callback', interactive = false, ms = 45000 } = {}) {
-  const sdk = await lazy(), client = () => new sdk.Client({ name: 'steering', version: '1.0.0' });
+  const sdk = await lazy(), client = () => new sdk.Client({ name: 'naucrates', version: '1.0.0' });
   if (!def.url) {
     if (!def.command) throw new Error('This server has no address and no command.');
     const c = client(), tr = new sdk.StdioClientTransport({ command: def.command, args: def.args || [], env: { ...process.env, ...(def.env || {}) }, stderr: 'pipe' });
