@@ -33,6 +33,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - The run ids in `config.default.json` are the ids in the page (`TASK`, `DAILY`, `WEEKLY`).
 - Tools: `toolList()` joins own servers and the tools of a Claude account into one list. `CAT` has the address and the mode (1 token, 2 own OAuth client). `quick()` chooses the way to connect. A disconnected tool is in `toolsOff` of the config: `policy()`, runs and sending leave it out.
 - Key results: `goals[].src` is `hand`, `agent` or empty with a `tile`. `measureFlow()` is the one way to set it.
+- The field "Write what you need" (`#dock`) is one field for all pages. It stays at the same place at the bottom, and it lies over the page. Do not build a second field for new work on a page. "+" adds a file, and the text on the right changes who does it. `lAdd()` saves.
 - One press: each action needs one press, and the way back is "Undo" on the message (`toast()`). A step that nobody can take back (a message, a run) uses `hold()`: it waits 10 seconds, shows "Undo", and writes nothing before that. A swipe, an arrow key and an invite ask first.
 - Give to a person: `giveRow()` shows the names, `giveTo()` holds the Slack message, `giveFlow()` is the panel with all choices, `doAsk()` sends. A private task always opens the panel first.
 - A dialog with more than one value is one form (`step({fields})`).
