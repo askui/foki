@@ -1,5 +1,5 @@
 // MCP connections: used by the server (settings, tool calls of the app) and by agent.mjs (runs with an API model).
-import { readSecrets, writeSecrets } from './store.mjs';
+import { readKeys, writeKeys } from './store.mjs';
 
 const lazy = async () => {
   try {
@@ -11,8 +11,8 @@ const limit = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, 
 
 // OAuth data of one server. It is stored outside the project. `onUrl` gets the sign-in page.
 export function oauthProvider(key, url, redirect, onUrl) {
-  const get = () => { const o = readSecrets().oauth?.[key]; return o && o.url === url ? o : {}; }; // a sign-in belongs to one address
-  const put = p => writeSecrets(s => { s.oauth ??= {}; s.oauth[key] = { ...(s.oauth[key]?.url === url ? s.oauth[key] : {}), url, ...p }; });
+  const get = () => { const o = readKeys().oauth?.[key]; return o && o.url === url ? o : {}; }; // a sign-in belongs to one address
+  const put = p => writeKeys(s => { s.oauth ??= {}; s.oauth[key] = { ...(s.oauth[key]?.url === url ? s.oauth[key] : {}), url, ...p }; });
   return {
     get redirectUrl() { return redirect; },
     get clientMetadata() { return { client_name: 'Foki', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }; },

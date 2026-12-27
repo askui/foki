@@ -7,7 +7,7 @@ const err = (m, code) => Object.assign(new Error(m), { code });
 export const SLACK = new Set(['slack_send_message', 'slack_read_channel', 'slack_read_thread', 'slack_search_users']);
 const mail = s => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(s);
 
-export function makeSender({ claude, logFile, idle = 120000, wait = 60000 }) {
+export function makeSender({ claude, logFile: file, idle = 120000, wait = 60000 }) {
   let live = null; const active = new Set();
   function open() {
     if (live) return live; const c = claude(); if (!c) throw err('Claude Code was not found on this computer.', 'not_connected');
@@ -33,7 +33,7 @@ export function makeSender({ claude, logFile, idle = 120000, wait = 60000 }) {
   async function once(item, what, server, tool, args) {
     if (!/^[\w.-]{1,120}$/.test(item || '')) throw err('The card is missing.', 'refused');
     const key = item + ':' + crypto.createHash('sha256').update(JSON.stringify([tool, args])).digest('hex').slice(0, 24);
-    let log = {}; if (fs.existsSync(logFile)) try { log = JSON.parse(fs.readFileSync(logFile, 'utf8')); } catch { throw err('The list of sent messages is damaged: ' + logFile, 'refused'); }
+    const logFile = file(); let log = {}; if (fs.existsSync(logFile)) try { log = JSON.parse(fs.readFileSync(logFile, 'utf8')); } catch { throw err('The list of sent messages is damaged: ' + logFile, 'refused'); }
     if (active.has(key) || log[key]) throw err('This was sent already, or the app could not confirm it. Look in ' + server + '.', 'already_sent');
     const put = v => { let l = {}; try { l = JSON.parse(fs.readFileSync(logFile, 'utf8')); } catch { } if (v) l[key] = v; else delete l[key]; fs.writeFileSync(logFile, JSON.stringify(l, null, 1), { mode: 0o600 }); };
     active.add(key); put({ what, at: new Date().toISOString(), state: 'unknown' });

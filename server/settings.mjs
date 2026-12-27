@@ -1,6 +1,6 @@
 // Settings of the app: models (Claude Code or any API) and MCP servers. Keys never go back to the page.
 import fs from 'node:fs'; import path from 'node:path';
-import { launch, HOME, readSecrets, writeSecrets, writePrivate } from './store.mjs';
+import { launch, HOME, readSecrets, writeSecrets, readKeys, writeKeys, writePrivate } from './store.mjs';
 import { connect, finishSignIn, listTools } from './mcp.mjs';
 import crypto from 'node:crypto'; import os from 'node:os'; import { fileURLToPath } from 'node:url';
 
@@ -58,9 +58,8 @@ export function claudeTools(command, cwd, ms = 45000) {
   });
 }
 
-export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, callback, folder, claude = () => null, checkWorkspace, startSample, promptOf, nextRun = () => true }) {
-  const own = () => { if (!fs.existsSync(configFile)) return {}; try { return JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { throw bad('config.json is not valid JSON. Correct the file first.'); } };
-  const save = fn => { const c = own(); fn(c); writePrivate(configFile, JSON.stringify(c, null, 2) + '\n'); reload(); };
+export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callback, claude = () => null, startSample, openVault, nextRun = () => true }) {
+  const save = fn => { vaults.save(fn); reload(); }, folder = vaults.folder, promptOf = vaults.promptFile;
   const servers = () => readJson(mcpFile(), {}).mcpServers || {};
   const saveServers = fn => { const f = mcpFile(); let d = {}; if (fs.existsSync(f)) try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { throw bad('mcp.json is not valid JSON. Correct the file first.'); } d.mcpServers ??= {}; fn(d.mcpServers); writePrivate(f, JSON.stringify(d, null, 2) + '\n'); };
   const status = new Map(), schemas = new Map(), clients = new Map(), before = new Map(); // server key -> { state, tools, error } and open connection
@@ -126,8 +125,8 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
 
   // ---------- the person, the runs and the sample data ----------
   const cronOk = c => { if (c && !/^[\d*\/,-]+( [\d*\/,-]+){4}$/.test(c)) throw bad('This is not a correct time.'); if (c && !nextRun(c)) throw bad('This time never comes. Check the day and the month.'); return c || ''; };
-  const changeRun = (id, fn) => { const all = runs(); if (!all.some(r => r.id === id)) throw bad('This run is not known.'); save(c => { c.runs = (c.runs || all).map(r => r.id === id ? fn({ ...r }) : r); }); return { ok: true }; };
-  const ownRun = id => { if (!/^own-[a-z0-9]+$/.test(id || '')) throw bad('This run belongs to the app.'); return path.join(HOME, 'prompts', id + '.md'); };
+  const changeRun = (id, fn) => { const all = runs(); if (!all.some(r => r.id === id)) throw bad('This run is not known.'); save(c => { const l = c.runs || all; c.runs = (l.some(r => r.id === id) ? l : [...l, all.find(r => r.id === id)]).map(r => r.id === id ? fn({ ...r }) : r); }); vaults.started(id); reload(); return { ok: true }; };
+  const ownRun = id => { if (!/^own-[a-z0-9]+$/.test(id || '')) throw bad('This run belongs to the app.'); return promptOf({ id }); };
 
   // ---------- Foki in other apps (serve.mjs). They start bridge.mjs, which reads the key from the private file. ----------
   const HOW = () => ({ command: process.execPath, args: [path.join(path.dirname(fileURLToPath(import.meta.url)), 'bridge.mjs')], env: { ELECTRON_RUN_AS_NODE: '1', ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(FOKI|NAUCRATES|STEERING)_(HOME|SECRETS)$/.test(k))) } });
@@ -143,8 +142,16 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     // Shortcuts inside the app. An empty text turns one off. A missing one has its default.
     'POST /keys': b => { const k = {}; for (const [id, v] of Object.entries(b.keys || {})) { if (!/^[a-z-]{1,20}$/.test(id) || !/^$|^((Command|Control|Alt|Shift)\+){0,4}(Space|[A-Z0-9]|F\d{1,2}|Arrow(Left|Right|Up|Down))$/.test(v)) throw bad('This is not a shortcut.'); k[id] = v; } save(c => { c.keys = k; }); return { ok: true }; },
     // The window to choose a folder. Only the Foki app has it: electron/main.cjs sets globalThis.fokiPick.
-    'POST /pick': async b => { if (!globalThis.fokiPick) throw bad('Only the Foki app can open this window.'); return { path: await globalThis.fokiPick(b.path ? path.resolve(String(b.path).replace(/^~(?=$|[\\/])/, () => os.homedir())) : folder()) }; },
-    'POST /vault/show': () => { const d = folder(); if (!fs.existsSync(d)) throw bad('This folder does not exist: ' + d); launch(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [d], { stdio: 'ignore' }).on('error', () => { }); return { ok: true }; },
+    'POST /pick': async b => { if (!globalThis.fokiPick) throw bad('Only the Foki app can open this window.'); return { path: await globalThis.fokiPick(b.path ? path.resolve(String(b.path).replace(/^~(?=$|[\\/])/, () => os.homedir())) : b.home ? os.homedir() : folder() || os.homedir()) }; },
+    // Vaults: one folder for each company. The app opens one at a time.
+    'GET /vaults': () => ({ vaults: vaults.all(), found: vaults.found() }),
+    'POST /vault/open': async b => { const id = vaults.add(b.path); await openVault(id); return { ok: true, id }; },
+    'POST /vault/create': async b => { const id = vaults.create(b.name, b.parent); await openVault(id); return { ok: true, id }; },
+    'POST /vault/use': async b => { const v = vaults.list().find(v => v.id === b.id); if (!v) throw bad('This vault is not known.'); if (!vaults.there(v)) throw bad('The folder of this vault is not there: ' + v.path); await openVault(v.id); return { ok: true }; },
+    'POST /vault/move': async b => { vaults.move(b.id, b.path); if (vaults.cur()?.id === b.id) await openVault(b.id); return { ok: true }; },
+    'POST /vault/forget': b => { vaults.forget(b.id); reload(); return { ok: true }; },
+    'POST /vault/name': b => { const n = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!n) throw bad('Write a name.'); save(c => { c.name = n; }); return { ok: true }; },
+    'POST /vault/show': () => { const d = folder(); if (!d || !fs.existsSync(d)) throw bad('This folder does not exist: ' + d); launch(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [d], { stdio: 'ignore' }).on('error', () => { }); return { ok: true }; },
     'POST /serve/on': async b => {
       if (!['code', 'desktop', 'other'].includes(b.app)) throw bad('This app is not known.'); if (process.env.APPIMAGE) throw bad('The Linux app file cannot do this yet. Start Foki from the source code.'); newKey(); const how = HOW();
       if (b.app === 'code') { await cli(['mcp', 'remove', '--scope', 'user', 'foki']).catch(() => { }); await cli(['mcp', 'add-json', '--scope', 'user', 'foki', JSON.stringify({ type: 'stdio', ...how })]); } if (b.app === 'desktop') { if (!fs.existsSync(deskDir)) throw bad('The Claude app was not found on this computer.'); desk(m => { m.foki = how; }); }
@@ -152,14 +159,14 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     },
     // The key goes first, so each app loses the access at once, also if its settings cannot change now.
     'POST /serve/off': async () => { const s = getConfig().serve || {}; writeSecrets(x => { delete x.serve; }); const left = []; if (s.code) await cli(['mcp', 'remove', '--scope', 'user', 'foki']).catch(() => left.push('Claude Code')); if (s.desktop && fs.existsSync(deskFile)) try { desk(m => { delete m.foki; }); } catch { left.push('Claude app'); } save(c => { delete c.serve; }); return { ok: true, left }; },
-    'POST /profile': b => { const p = {}; if (b.workspace !== undefined) { if (!String(b.workspace).trim()) throw bad('Write the folder.'); checkWorkspace(b.workspace); p.workspace = String(b.workspace).trim(); } if (b.currency !== undefined) { if (!/^[A-Z]{3}$/.test(b.currency)) throw bad('Write the currency with three letters, for example EUR.'); p.currency = b.currency; } if (b.ready) p.ready = true; if (b.vaultAuto !== undefined) p.vaultAuto = !!b.vaultAuto; if (b.vaultSync !== undefined) p.vaultSync = !!b.vaultSync; save(c => { Object.assign(c, p); if (b.name !== undefined) c.me = { ...(c.me || {}), name: String(b.name).trim().slice(0, 40) }; }); return { ok: true }; },
+    'POST /profile': b => { const p = {}; if (b.currency !== undefined) { if (!/^[A-Z]{3}$/.test(b.currency)) throw bad('Write the currency with three letters, for example EUR.'); p.currency = b.currency; } if (b.ready) { if (!vaults.cur()) throw bad('Choose a vault first.'); p.ready = true; } if (b.vaultAuto !== undefined) p.vaultAuto = !!b.vaultAuto; if (b.vaultSync !== undefined) p.vaultSync = !!b.vaultSync; save(c => { Object.assign(c, p); if (b.name !== undefined) c.me = { ...(c.me || {}), name: String(b.name).trim().slice(0, 40) }; }); return { ok: true }; },
     'POST /sample': b => { if (b.on) startSample(); save(c => { if (b.on) c.sample = true; else delete c.sample; }); return { ok: true }; },
     'POST /runs/schedule': b => { const cron = cronOk(b.cron); return changeRun(b.id, r => ({ ...r, cron, enabled: !!cron })); },
     'GET /runs/text': () => ({ texts: Object.fromEntries(runs().filter(r => /^own-/.test(r.id)).map(r => { try { return [r.id, fs.readFileSync(promptOf(r), 'utf8').replace(/^## Your task: .*\n+/, '').trim()]; } catch { return [r.id, '']; } })) }),
     'POST /runs/save': b => {
       const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), text = String(b.text || '').trim(); if (!name || !text) throw bad('Write a name and the task.'); const id = b.id || 'own-' + crypto.randomUUID().slice(0, 8), f = ownRun(id), all = runs(), old = all.find(r => r.id === id); if (b.id && !old) throw bad('This run is not known.');
-      writePrivate(f, '## Your task: ' + name + '\n\n' + text + '\n'); const e = { ...(old || { cron: '', enabled: false }), id, name, what: text.split('\n')[0].slice(0, 140), prompt: 'prompts/' + id + '.md', ...(b.cron !== undefined ? { cron: cronOk(b.cron), enabled: !!b.cron } : {}) };
-      save(c => { const l = c.runs || all; c.runs = old ? l.map(r => r.id === id ? e : r) : [...l, e]; }); return { id };
+      writePrivate(f, '## Your task: ' + name + '\n\n' + text + '\n'); const e = { ...(old || { cron: '', enabled: false }), id, name, what: text.split('\n')[0].slice(0, 140), ...(b.cron !== undefined ? { cron: cronOk(b.cron), enabled: !!b.cron } : {}) };
+      save(c => { const l = c.runs || all; c.runs = old ? l.map(r => r.id === id ? e : r) : [...l, e]; }); vaults.started(id); reload(); return { id };
     },
     'POST /runs/remove': b => { const f = ownRun(b.id), all = runs(); save(c => { c.runs = (c.runs || all).filter(r => r.id !== b.id); }); try { fs.unlinkSync(f); } catch { } return { ok: true }; },
     'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, serve: serving(), quick: { key: c.quickKey ?? 'Control+Alt+Space', on: globalThis.fokiQuick ? globalThis.fokiQuick.on : null }, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
@@ -175,25 +182,25 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     'POST /model/default': b => { known(b.model); save(c => { c.agent = { ...(c.agent || {}), model: b.model }; }); return { ok: true }; },
     'POST /model/run': b => { if (b.model) known(b.model); if (!runs().some(r => r.id === b.id)) throw bad('This run is not known.'); const all = runs(); save(c => { c.runs = (c.runs || all).map(r => { if (r.id !== b.id) return r; const n = { ...r }; if (b.model) n.model = b.model; else delete n.model; return n; }); }); return { ok: true }; },
     // A new token did not work: the connection from before comes back.
-    'POST /mcp/restore': async b => { const o = before.get(b.key); if (!o) throw bad('There is no earlier connection.'); before.delete(b.key); await drop(b.key); status.delete(b.key); saveServers(s => { s[b.key] = o.d; }); writeSecrets(s => { s.oauth ??= {}; if (o.oauth) s.oauth[b.key] = o.oauth; else delete s.oauth[b.key]; }); return { ok: true }; },
+    'POST /mcp/restore': async b => { const o = before.get(b.key); if (!o) throw bad('There is no earlier connection.'); before.delete(b.key); await drop(b.key); status.delete(b.key); saveServers(s => { s[b.key] = o.d; }); writeKeys(s => { s.oauth ??= {}; if (o.oauth) s.oauth[b.key] = o.oauth; else delete s.oauth[b.key]; }); return { ok: true }; },
     'POST /mcp/save': async b => {
       const add = {}; for (const [k0, d] of Object.entries(b.servers || {})) {
-        const k = k0.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (!k || k === '__proto__') throw bad('Give the server a name.'); if (isClaude(k)) throw bad('Choose another name. This one belongs to the Claude account.'); if (servers()[k]) { if (!b.replace) throw bad('A server with the name "' + k + '" exists already.'); before.set(k, { d: servers()[k], oauth: readSecrets().oauth?.[k] }); await drop(k); status.delete(k); }
+        const k = k0.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (!k || k === '__proto__') throw bad('Give the server a name.'); if (isClaude(k)) throw bad('Choose another name. This one belongs to the Claude account.'); if (servers()[k]) { if (!b.replace) throw bad('A server with the name "' + k + '" exists already.'); before.set(k, { d: servers()[k], oauth: readKeys().oauth?.[k] }); await drop(k); status.delete(k); }
         const map = o => Object.fromEntries(Object.entries(o || {}).map(([a, v]) => [a, String(v)]));
         if (d?.url) add[k] = { type: d.type === 'sse' || d.type === 'http' ? d.type : 'http', url: checkUrl(d.url), ...(Object.keys(d.headers || {}).length ? { headers: map(d.headers) } : {}) };
         else if (d?.command) add[k] = { command: String(d.command), args: (d.args || []).map(String), ...(Object.keys(d.env || {}).length ? { env: map(d.env) } : {}) };
         else throw bad('The server "' + k + '" needs an address or a command.');
       }
       const keys = Object.keys(add); if (!keys.length) throw bad('Write an address, a command or a configuration.'); saveServers(s => Object.assign(s, add));
-      for (const [k0, d] of Object.entries(b.servers)) if (d?.client?.id) { const k = keys.length === 1 ? keys[0] : k0; writeSecrets(s => { s.oauth ??= {}; s.oauth[k] = { url: add[k].url, redirect: callback(), ownClient: true, client: { client_id: String(d.client.id).trim(), ...(d.client.secret ? { client_secret: String(d.client.secret).trim() } : {}) } }; }); } // access data that the person made at the service
+      for (const [k0, d] of Object.entries(b.servers)) if (d?.client?.id) { const k = keys.length === 1 ? keys[0] : k0; writeKeys(s => { s.oauth ??= {}; s.oauth[k] = { url: add[k].url, redirect: callback(), ownClient: true, client: { client_id: String(d.client.id).trim(), ...(d.client.secret ? { client_secret: String(d.client.secret).trim() } : {}) } }; }); } // access data that the person made at the service
       return { keys };
     },
     'POST /mcp/connect': async b => { try { return await openNew(b.key); } catch (e) { return { error: e.message }; } },
     // Disconnect: agents and the app do not use the tool any more. A direct connection also loses its sign-in. The choice of functions stays.
-    'POST /mcp/off': async b => { if (!servers()[b.key] && !isClaude(b.key)) throw bad('This tool is not known.'); setOff(b.key, true); if (!isClaude(b.key)) { await drop(b.key); status.delete(b.key); writeSecrets(s => { if (s.oauth?.[b.key]) delete s.oauth[b.key].tokens; }); } return { ok: true }; },
+    'POST /mcp/off': async b => { if (!servers()[b.key] && !isClaude(b.key)) throw bad('This tool is not known.'); setOff(b.key, true); if (!isClaude(b.key)) { await drop(b.key); status.delete(b.key); writeKeys(s => { if (s.oauth?.[b.key]) delete s.oauth[b.key].tokens; }); } return { ok: true }; },
     // A tool that the Claude account has already: one press and agents can read with it.
     'POST /mcp/on': b => { const x = account.servers.find(x => x.key === b.key); if (!x) throw bad('This tool is not known. Check the Claude account again.'); setOff(b.key, false); if (getConfig().allowedTools?.[b.key] === undefined) allow(b.key, x.tools.filter(t => t.readOnly).map(t => t.name)); actAll(); return { ok: true }; },
-    'POST /mcp/remove': async b => { await drop(b.key); status.delete(b.key); saveServers(s => { delete s[b.key]; }); save(c => { for (const o of [c.allowedTools, c.allowedBefore]) if (o) delete o[b.key]; if (c.actDone) c.actDone = c.actDone.filter(k => k !== b.key); if (c.toolsOff) c.toolsOff = c.toolsOff.filter(k => k !== b.key); }); writeSecrets(s => { if (s.oauth) delete s.oauth[b.key]; }); return { ok: true }; },
+    'POST /mcp/remove': async b => { await drop(b.key); status.delete(b.key); saveServers(s => { delete s[b.key]; }); save(c => { for (const o of [c.allowedTools, c.allowedBefore]) if (o) delete o[b.key]; if (c.actDone) c.actDone = c.actDone.filter(k => k !== b.key); if (c.toolsOff) c.toolsOff = c.toolsOff.filter(k => k !== b.key); }); writeKeys(s => { if (s.oauth) delete s.oauth[b.key]; }); return { ok: true }; },
     // The switch "Let agents act". On: all functions that are not locked, for each connected tool and for each tool that comes later. Off: the choice from before comes back.
     'POST /act': b => {
       if (b.on) { if (!getConfig().agentsAct) save(c => { c.agentsAct = true; c.actDone = []; c.allowedBefore = c.allowedTools || {}; }); actAll(); }
@@ -211,6 +218,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
 
   return {
     has: key => !!servers()[key], isOff,
+    async close() { for (const k of [...clients.keys()]) await drop(k); status.clear(); schemas.clear(); before.clear(); }, // another vault has other tools
     // The tools that agents can read now, without a question to a server: only names, never an address or a key
     connected: () => [...Object.keys(servers()), ...Object.keys(getConfig().allowedTools || {}).filter(isClaude)].filter(k => policy(k).length).map(k => ({ key: k, name: isClaude(k) ? account.servers.find(s => s.key === k)?.name?.replace(/^claude\.ai /, '') || k.slice(10).replace(/_/g, ' ') : k })),
     // For serve.mjs: only functions that the person allowed and that locked() does not hold
@@ -224,9 +232,9 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     },
     handle(method, p, body) { const f = Object.hasOwn(routes, method + ' ' + p) && routes[method + ' ' + p]; if (!f) throw bad('not found', 404); return f(body || {}); },
     async signedIn(q) { // the browser comes back from the sign-in page of a server
-      const st = q.get('state'), hit = st && Object.entries(readSecrets().oauth || {}).find(([, o]) => o.state === st), def = hit && servers()[hit[0]];
+      const st = q.get('state'), hit = st && Object.entries(readKeys().oauth || {}).find(([, o]) => o.state === st), def = hit && servers()[hit[0]];
       if (!def || def.url !== hit[1].url) throw bad('This sign-in is not known. Start it again in Tools.'); if (q.get('error') || !q.get('code')) throw bad('The sign-in was stopped.');
-      writeSecrets(s => { delete s.oauth[hit[0]].state; }); await finishSignIn(hit[0], def, q.get('code'), callback()); await openNew(hit[0]); return hit[0];
+      writeKeys(s => { delete s.oauth[hit[0]].state; }); await finishSignIn(hit[0], def, q.get('code'), callback()); await openNew(hit[0]); return hit[0];
     },
     async call(key, tool, args) { // a tool call of the app itself
       if (!servers()[key]) throw Object.assign(new Error('No tool server "' + key + '" is connected. Add it in Tools.'), { code: 'not_connected' });
@@ -247,7 +255,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     },
     async forRun() {
       const s = structuredClone(servers()); for (const k of Object.keys(s)) if (isOff(k)) delete s[k];
-      await Promise.all(Object.entries(s).map(async ([k, d]) => { if (d.url && !d.type) d.type = 'http'; if (!d.url || !readSecrets().oauth?.[k]?.tokens) return; const c = clients.get(k); await Promise.race([c ? listTools(c) : open(k, false), /* this renews the sign-in */ new Promise(r => setTimeout(r, 15000))]).catch(() => { }); const t = readSecrets().oauth?.[k]; if (t?.url === d.url && t.tokens?.access_token) d.headers = { ...(d.headers || {}), Authorization: 'Bearer ' + t.tokens.access_token }; }));
+      await Promise.all(Object.entries(s).map(async ([k, d]) => { if (d.url && !d.type) d.type = 'http'; if (!d.url || !readKeys().oauth?.[k]?.tokens) return; const c = clients.get(k); await Promise.race([c ? listTools(c) : open(k, false), /* this renews the sign-in */ new Promise(r => setTimeout(r, 15000))]).catch(() => { }); const t = readKeys().oauth?.[k]; if (t?.url === d.url && t.tokens?.access_token) d.headers = { ...(d.headers || {}), Authorization: 'Bearer ' + t.tokens.access_token }; }));
       return { servers: s, allowed: Object.fromEntries([...Object.keys(s), ...Object.keys(getConfig().allowedTools || {}).filter(isClaude)].map(k => [k, policy(k)])) };
     }
   };
