@@ -62,7 +62,7 @@ The installers are not signed with a developer certificate yet. This is the reas
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
 | **Settings** | Your company, runs, models, tools and your direction |
 
-**Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser. You can change it in Settings, Tools.
+**Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser. You can change it in Settings, General.
 
 **One question for each card: who does it?** An agent, you or a person. You can change it at each time, and you can ask a person for an opinion before you decide.
 
