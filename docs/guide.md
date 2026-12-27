@@ -123,6 +123,7 @@ Open Settings, General. Press the button of a shortcut and then press your keys.
 | Search | Command K (Control K on Windows and Linux) |
 | Write what you need | N |
 | Approve, reject | Arrow right, arrow left |
+| Accept the card | Enter, also from the note. This key is fixed. Shift and Enter makes a new line |
 | Card before, next card | Arrow up, arrow down |
 | Next workday, who does it | L, G |
 | Open a page | No default. You can set one for each page |

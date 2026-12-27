@@ -64,7 +64,7 @@ h1{display:flex;align-items:center;gap:11px;font:700 26px/1.2 var(--font);letter
 :is(.btn,#acts button,.dacts button,.dacts a,.pact,#dladd,.lpb,.racts a,.racts button):hover:not(:disabled){filter:brightness(.96)}:is(.btn,#acts button,.dacts button,.pact,#dladd):active:not(:disabled){transform:scale(.975)}
 .btn.go,#acts #yes,dialog .dacts .go,.pact,#dladd,.racts .pri,#ltell button{background:var(--blue);color:var(--onblue);font-weight:600}
 #empty{text-align:center;padding:110px 20px 60px}#empty .ic{width:54px;height:54px;margin:0 auto 14px;opacity:.9}#empty h2{font:600 19px/1.3 var(--font);margin:0 0 4px;border:0;padding:0;color:var(--ink)}#empty p{margin:0 auto;color:var(--mut);max-width:42ch}
-#mode{margin:34px 10px 0;font-size:13px}.none{color:var(--mut);margin:0 0 26px}
+#mode{margin:34px 10px 0;font-size:13px}#dlnone p{color:var(--mut);max-width:560px;margin:0 0 16px}.none{color:var(--mut);margin:0 0 26px}
 #toast{position:fixed;z-index:8;left:calc(50% + 126px);bottom:24px;transform:translateX(-50%);display:flex;gap:16px;align-items:center;background:#2a2e35;color:#fff;border-radius:10px;padding:10px 16px;font-size:14px;box-shadow:var(--pop);animation:rise .28s var(--ease);max-width:calc(100vw - 32px)}#toast button{border:0;background:none;color:#8db6ff;font-weight:600;padding:4px 0}@keyframes rise{from{opacity:0;transform:translate(-50%,16px)}}
 
 /* 6. List */
@@ -414,7 +414,7 @@ function toast(t,fn,agents,more){toastOff();const b=$('toast'),s=nel('span','',t
 // Until then nothing is written, so a closed window sends nothing. The time stops while a dialog is open, because "Undo" is behind it.
 const HOLD=10,holds=new Map(),isHeld=id=>holds.has(id)&&!holds.get(id).err;
 function hold(id,t,run,o={}){holds.set(id,{id,t,run,...o,left:HOLD*1000});drawHolds();if(loaded)render()}
-function drawHolds(){const w=$('holds');w.hidden=!holds.size;w.replaceChildren(...[...holds.values()].map(h=>{const r=nel('div',h.seen?'':'new'),bt=(n,f)=>{const b=nel('button','',n);b.type='button';b.onclick=()=>{holds.delete(h.id);drawHolds();render();f?.()};r.append(b)};h.seen=true;h.el=nel('span');r.append(h.el);hText(h);
+function drawHolds(){if(view==='deals'&&dNone())drawDeals();const w=$('holds');w.hidden=!holds.size;w.replaceChildren(...[...holds.values()].map(h=>{const r=nel('div',h.seen?'':'new'),bt=(n,f)=>{const b=nel('button','',n);b.type='button';b.onclick=()=>{holds.delete(h.id);drawHolds();render();f?.()};r.append(b)};h.seen=true;h.el=nel('span');r.append(h.el);hText(h);
     if(h.err){if(h.change)bt(h.changeT||'Change',h.change);else if(h.open)bt('Open the card',h.open);bt('Close')}else if(!h.busy){bt('Undo',h.undo);if(h.change)bt(h.changeT||'Change',h.change)}return r}))}
 const hText=h=>{const[v,no]=h.run2?[ST.sample?'starts as a sample':'starts','did not start']:[ST.sample?'goes out as a sample':'goes out','did not go out'],t=h.err?h.t+' '+no+'. '+h.err[0].toUpperCase()+h.err.slice(1):h.busy?h.t+' '+v+' now':h.t+' '+v+' in '+Math.ceil(h.left/1000)+' s';if(h.el.textContent!==t)h.el.textContent=t};
 async function hRun(h){h.busy=true;drawHolds();let e='';try{e=await h.run()||''}catch{e='This was not saved. Try again.'}if(e){h.err=e;h.busy=false}else holds.delete(h.id);drawHolds();render()}
@@ -904,8 +904,13 @@ async function dAdd(){const r=await step({q:'Add a deal',fields:[{k:'company',l:
   await dSave(slug,{new:true,name,company,stage:r.f.stage},true);openDeal(slug)}
 function dTable(groups){const t=nel('table','dtab'),h=nel('thead'),hr=nel('tr'),b=nel('tbody'),sum=l=>l.reduce((a,d)=>a+(+d.value||0),0);for(const[c,w,cls]of[['Deal','32%',''],['Value','12%','num'],['Close date','13%',''],['Next step','21%',''],['Last activity','12%',''],['Forecast','10%','']]){const th=nel('th',cls,c);th.style.width=w;th.scope='col';hr.append(th)}h.append(hr);t.append(h);
   for(const[name,l]of groups){if(!l.length)continue;const g=nel('tr','g'),td=nel('td','',name+' ('+l.length+')');td.colSpan=6;if(sum(l))td.append(nel('span','',deur(sum(l))));g.append(td);b.append(g,...l.sort((x,y)=>(+y.value||0)-(+x.value||0)).map(dTr))}t.append(b);return t}
+// No deals yet: the page says why, and one press lets an agent read them. This starts only the part "deals" of the daily run.
+const dNone=()=>!dRows().length;
+function dEmpty(){const id='run'+DAILY,on=live().some(r=>r.task===DAILY),l=(runs||[]).find(r=>r.task===DAILY&&['all','deals',''].includes(r.part||'')&&runSt(r)!=='running'),bad=l&&runSt(l)!=='done',w=nel('div'),n=(co.label||'Deals').toLowerCase();w.id='dlnone';
+  w.append(nel('p','',on?'The daily run works now. The '+n+' show here when it has read them.':(bad?'The last daily run stopped before it finished, so nothing came from your CRM. ':'')+'An agent reads your open '+n+' from the connected CRM, your emails and your calendar. It changes nothing there.'));
+  if(!on){const b=btnOf(holds.has(id)?'Starts in a moment':bad?'Try again':'Get the '+n,()=>hold(id,LOOPS[DAILY].parts.deals,()=>startRun(DAILY,'deals',''),{run2:true}));b.disabled=holds.has(id);w.append(b)}return w}
 function drawDeals(){if(!loaded)return;$('dlAll').hidden=!!dcur;$('dlOne').hidden=!dcur;if(dcur){$('vDeals').classList.remove('wide');return drawDeal()}const all=dAll().map(dEff),box=$('dlbody'),q=$('dlq').value.trim().toLowerCase(),t=dToday(),tq=dQ(t),nq=dQnext(tq);for(const b of $('dlview').children)b.setAttribute('aria-pressed',b.dataset.m===dmode);$('vDeals').classList.toggle('wide',dmode==='board'&&!dcur);box.replaceChildren();$('dlfc').replaceChildren();
-  txt('dlwhen',dealIdx?'As of '+(dday(dealIdx.date)||dealIdx.date)+'. Your changes show at once. An agent writes them into your CRM if one is connected.':'No deals yet. Add one, or connect a CRM and start the daily run.');
+  txt('dlwhen',dealIdx?'As of '+(dday(dealIdx.date)||dealIdx.date)+'. Your changes show at once. An agent writes them into your CRM if one is connected.':'Nothing is here yet.');$('dlper').hidden=$('dlview').hidden=$('dlq').hidden=$('dlfc').hidden=dNone();if(dNone()){txt('dlgap','');$('vDeals').classList.remove('wide');return box.append(dEmpty())}
   for(const b of $('dlper').children){b.setAttribute('aria-pressed',b.dataset.p===dper);if(b.dataset.p==='this')b.textContent=dQn(tq);if(b.dataset.p==='next')b.textContent=dQn(nq)}
   const act=all.filter(d=>!dClosed(d)),fc=act.filter(d=>d.forecast!=='Omitted'),sum=l=>l.reduce((a,d)=>a+(+d.value||0),0),inP=d=>dper==='all'||(isDay(d.close)&&d.close>=t&&dQ(d.close)===(dper==='this'?tq:nq));txt('nDeals','');
   for(const c of DCAT.slice(0,3)){const l=fc.filter(d=>d.forecast===c&&inP(d)),w=nel('div');w.append(nel('span','mono',c),nel('b','',deur(sum(l))||deur(0)),nel('small','',l.length+(l.length===1?' deal':' deals')));$('dlfc').append(w)}
@@ -1045,7 +1050,7 @@ const flyOut=async()=>{busy=true;flyOff(1);await new Promise(r=>setTimeout(r,220
 async function decide(status,asDraft,press){
   if(!cur||busy)return;const x=cur,note=$('note').value.trim()||(status==='context'&&x.ctxNote||''),draft=$('draft').value;
   const bad=m=>{$('err').textContent=m;$('err').hidden=false;const c=$('card');c.style.transform='';c.style.opacity='';$('cscroll').scrollTop=1e6;$('tY').style.opacity=$('tN').style.opacity=0;$('note').focus()};
-  if(status==='approved'&&x.needsNote&&!note)return bad('Write your answer first. The agent needs it to act.');
+  if(status==='approved'&&x.needsNote&&!note&&!fresh(x)&&!stuck(x))return bad('Write your answer first. The agent needs it to act.');
   if(status==='context'&&!fresh(x)&&(x.kind==='you'||stuck(x)))return toAgent(x,note);
   if(status==='context'&&!note)return bad(fresh(x)?'Write what is wrong. The agent corrects it.':'Write what the agent must change.');
   if(fresh(x)){if(status==='rejected')return bad('Press "Got it", or write what is wrong and press "Something is wrong".');
@@ -1077,7 +1082,9 @@ async function stopRun(id,x){const r=live().find(r=>r.task===id),L=r?.items?item
   gClose();toast(x?'Stopped: '+x.title:name(id)+' stopped.',null,false,x?['Start again',()=>again(x)]:null);if(x&&(L.length||dealWork()))lStart();setTimeout(readLoops,500)}
 async function again(x){toastOff();if(await lUp(x,{status:'approved',stopped:false,learned:'',result:'',sent:''}))lStart()}
 async function undo(x){toastOff();try{const s=await db.doc('items/'+x.id).get();const d=s.data();if(!d||!['approved','context','rejected'].includes(d.status))return;const w=x.was?.status==='failed'?{status:'failed',result:x.was.result||'',note:x.was.note||''}:{status:'open'};await db.doc('items/'+x.id).update({...w,stopped:false,sent:'',learned:'',at:new Date().toISOString()});edits[x.id]={note:x.typed??d.note??'',draft:d.draftEdited||d.draft||'',base:d.draft||''};first=x.id;gf=-1;Object.assign(items.find(i=>i.id===x.id)||{},{...w,sent:''});if(view!=='decide')go('decide');render()}catch{}}
-$('yes').onclick=()=>decide('approved',false,true);$('gmd').onclick=()=>decide('approved',true);$('no').onclick=()=>decide('rejected');$('ctx').onclick=()=>decide('context');
+// Enter accepts the card, also from the note. Text on a finished card says what is wrong, so Enter reports it. An email asks first, like the arrow key.
+const enter=()=>decide(cur&&fresh(cur)&&$('note').value.trim()?'context':'approved');
+$('yes').title='Accept the card (Enter)';$('yes').onclick=()=>decide('approved',false,true);$('gmd').onclick=()=>decide('approved',true);$('no').onclick=()=>decide('rejected');$('ctx').onclick=()=>decide('context');
 const backTxt=t=>{const d=new Date(t),n=new Date(),day=d.toDateString()===n.toDateString()?'today':d.toDateString()===new Date(n.getTime()+864e5).toDateString()?'tomorrow':d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});return day+', '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})};
 // One press: back on the next workday. "Another time" is on the message.
 async function snooze(x,d){const later=d.toISOString();try{await db.doc(ref(x)).update({later,laterAt:new Date().toISOString()});if(cur?.id===x.id){keep();cur=null}Object.assign(items.find(i=>i.id===x.id)||{},{later});skipped=skipped.filter(i=>i!==x.id);render();toast('Back '+backTxt(later)+'.',()=>unpark(x),false,['Another time',()=>laterFlow(x)])}catch{toast('This was not saved. Try again.')}}
@@ -1264,10 +1271,13 @@ async function dl(k){if(!ready[k])return;if(!saver){try{const a=document.createE
 $('lPdf').onclick=()=>dl('pdf');$('lWord').onclick=()=>dl('word');
 $('dClose').onclick=()=>$('dDoc').close();$('dDoc').addEventListener('close',()=>{if(!$('dDoc').open)docEnd()});$('draft').addEventListener('input',grow);addEventListener('resize',grow);
 addEventListener('keydown',e=>{
+  // A key that stays down must not press the button of a dialog that opens, or accept the next card.
+  if(e.key==='Enter'&&e.repeat&&e.target.tagName!=='TEXTAREA')e.preventDefault();
   const hit=e.isComposing?'':keyHit(e),dlg=document.querySelector('dialog[open]');if(hit&&dlg&&/Command|Control/.test(keyNow(hit)))return e.preventDefault();if(dlg)return;
   const typing=/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName),card=view==='decide'&&cur;
   if(hit&&(!typing||/Command|Control/.test(keyNow(hit)))&&(!CARDK.includes(hit)||card)&&(!e.repeat||/^(prev|next)$/.test(hit))){e.preventDefault();return SHORT.find(x=>x[0]===hit)[3]()}
   if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(card&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.defaultPrevented&&(e.target.id==='note'||e.target===document.body||e.target.id==='card')){e.preventDefault();if(!e.repeat)enter();return}
   if(e.key==='Escape'&&view==='decide'&&typing){e.preventDefault();return $('card').focus({preventScroll:true})}
   if(typing||e.repeat&&!/ArrowUp|ArrowDown/.test(e.key))return;
   if(card){if(e.key===' '&&!/^(BUTTON|A|SUMMARY)$/.test(e.target.tagName)){e.preventDefault();$('cscroll').scrollBy({top:(e.shiftKey?-.8:.8)*$('cscroll').clientHeight,behavior:'smooth'})}return}
@@ -1551,7 +1561,7 @@ async function boot(d){
   db.collection('items').onSnapshot(s=>{items=s.docs.map(x=>({...x.data(),id:x.id}));if(!loaded&&s.metadata?.fromCache&&!items.length)return;const first=!loaded;loaded=true;clearTimeout(slow);if(!busy){render();const n=cur&&items.find(i=>i.id===cur.id);if(n&&(n.goal!==cur.goal||n.goalProposed!==cur.goalProposed)){cur.goal=n.goal;cur.goalProposed=n.goalProposed;goalLine(cur)}}if(!$('dGo').open&&(['direction','company'].includes(view)||view==='numbers'&&(first||ntab==='__goals')))dirShow()},()=>{txt('eh','You cannot see these approvals');txt('ep','Only the owner can open them.')});
   db.collection('ideas').onSnapshot(s=>{ideas=s.docs.map(x=>({...x.data(),id:x.id,isIdea:true}));if(loaded)feed()},()=>{});
   db.collection('meta').onSnapshot(s=>{for(const x of s.docs){if(x.id==='direction'){const v=x.data();if(!dirAt||String(v.at||'')>=dirAt){const ch=JSON.stringify(v)!==JSON.stringify(dir);dir=v;if(ch){if(view==='direction'&&!$('dGo').open)drawDir();if(view==='numbers'&&ntab==='__goals'&&!$('dGo').open)drawNums()}}}if(x.id==='metrics'){now=x.data().now||{};mhist=x.data().hist||{};if(view==='direction'&&!$('dGo').open)drawDir()}if(x.id==='suggest'){sugDoc=x.data();if(view==='direction'&&!$('dGo').open)drawDir()}if(x.id==='company')co=x.data();if(x.id==='setup')suDoc=x.data();if(x.id==='krhist')krHist=x.data().hist||{};if(x.id==='impact')impDoc=x.data();if(x.id==='impactlinks')impLinks=x.data().links||{};if(x.id==='people')people=x.data().list||[];if(x.id==='numbers'){nums=x.data();drawNums();if(view==='direction'&&!$('dGo').open)drawDir()}if(x.id==='waiting'){waitDoc=wNorm(x.data());drawWaits()}if(x.id==='waitoff'){waitOff=x.data().off||{};drawWaits()}if(x.id==='deals')dealIdx=x.data();if(x.id==='dealedits'){const v=x.data();dealEd=v.edits||{};dealAt=v.at||'';dealSent=v.sent||'';bar()}}coUse();if(view==='company'&&!$('dGo').open)drawCo();if(view==='deals'&&!$('dGo').open)drawDeals();if(view==='numbers'&&nums!==null&&!$('dGo').open)drawNums();if(nums===null){nums={};drawNums()}krRead=true;krSave();if(cur&&!busy)goalLine(cur)},()=>{});
-  try{db.collection('runs').orderBy('at','desc').limit(400).onSnapshot(s=>{const f=!runs;runs=s.docs.map(x=>({...x.data(),id:x.id}));drawRuns();if(f&&loops.length)record();if(view==='company'&&!$('dGo').open)drawCo()},()=>{});}catch{}
+  try{db.collection('runs').orderBy('at','desc').limit(400).onSnapshot(s=>{const f=!runs;runs=s.docs.map(x=>({...x.data(),id:x.id}));drawRuns();if(view==='deals'&&dNone())drawDeals();if(f&&loops.length)record();if(view==='company'&&!$('dGo').open)drawCo()},()=>{});}catch{}
   window.claude.use('find').then(f=>findApi=f);window.claude.use('downloads').then(d=>saver=d);window.claude.use('assets').then(a=>assets=a);
   mcp=await window.claude.use('mcp');can=!!mcp;bar();
   if(mcp)try{const l=await mcp.listTools(),sv=(l.servers||[]).find(v=>v.server===SRV);if(sv&&sv.tools?.length){can=sv.tools.some(t=>(t.name||t)==='fire_trigger');canList=sv.tools.some(t=>(t.name||t)==='list_triggers')}else canList=true}catch{canList=true}
