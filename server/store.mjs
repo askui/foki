@@ -7,6 +7,10 @@ const dirs = ['.foki', '.naucrates', '.steering'].map(n => path.join(os.homedir(
 export const HOME = env('HOME') || dirs.find(d => fs.existsSync(d)) || dirs[0];
 const FILE = env('SECRETS') || path.join(HOME, 'secrets.json');
 export function writePrivate(f, text) { fs.mkdirSync(path.dirname(f), { recursive: true }); const tmp = f + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, text, { mode: 0o600 }); fs.chmodSync(tmp, 0o600); fs.renameSync(tmp, f); }
+// The sign-ins to tools belong to one vault, so each vault has its own file. Models and the access of other apps are the same for all vaults.
+let keysFile = path.join(HOME, 'vaults', 'none', 'secrets.json'); export const setKeysDir = d => { keysFile = path.join(d, 'secrets.json'); };
+export function readKeys() { try { return JSON.parse(fs.readFileSync(keysFile, 'utf8')); } catch { return {}; } }
+export function writeKeys(fn) { const s = readKeys(); fn(s); writePrivate(keysFile, JSON.stringify(s, null, 1)); }
 export function readSecrets() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } }
 export function writeSecrets(fn) { const s = readSecrets(); fn(s); writePrivate(FILE, JSON.stringify(s, null, 1)); }
 // npm on Windows installs a program as a .cmd file, and Node does not start such a file. This gives the program behind it.

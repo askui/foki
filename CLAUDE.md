@@ -13,14 +13,16 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/mcp.mjs` | Connections to MCP servers, with OAuth |
 | `server/send.mjs` | Sends the email, the invite or the Slack message of an approved card |
 | `server/find.mjs` | The search over all documents |
-| `server/vault.mjs` | Writes the data of the app into the vault: the folder `foki/` and one part of `CLAUDE.md` |
+| `server/vaults.mjs` | The list of the vaults, their settings, and the move from version 1 |
+| `server/notes.mjs` | Reads the deals from the notes of the vault |
+| `server/vault.mjs` | Writes notes about the data of the app into the vault: the folder `foki/` and one part of `CLAUDE.md` |
 | `server/serve.mjs`, `server/bridge.mjs` | Foki as an MCP server for Claude and other apps |
 | `server/agent.mjs`, `server/claude.mjs` | The agent for models with an API key: the OpenAI chat format, and the Anthropic format with the official SDK |
 | `server/sample.mjs` | Invented sample data. In sample mode no agent starts and nothing is sent |
 | `server/store.mjs` | The folder `~/.foki` with keys and sign-ins |
 | `electron/main.cjs` | The window. It starts the server, or uses one that runs already |
 | `prompts/_rules.md` | The rules that each run gets first. It describes the database |
-| `vault/` | The Obsidian vault that a new folder for agents gets as a copy. Only invented examples. Never put a real note here. |
+| `vault/` | The Obsidian vault that a new vault gets as a copy. Only invented examples. Never put a real note here. |
 | `config.default.json` | All settings with their defaults |
 
 - Security headers: `FRAME` and `PAGE` in `server.mjs`. No page can frame the app, and the page loads nothing from other computers. Only pictures and PDF files open in the browser (`SHOW`). Other files download. Every change needs the same origin and JSON. Only the app page can use a tool (`sec-fetch-site`).
@@ -34,7 +36,14 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - Never commit real data, names, tokens or keys.
 - Keep `app/index.html` one file with a plain script.
 - The run ids in `config.default.json` are the ids in the page (`TASK`, `DAILY`, `WEEKLY`, `FILL`).
-- Vault: `notes()` in `vault.mjs` makes the notes from the database, and `makeVault()` writes them after each change (`changed()`). It writes only in `foki/` and between `foki:start` and `foki:end`. Text below `END` belongs to the person. It never deletes a file, never writes a private entry, and skips a file without `END`. `fillDue()` in `server.mjs` starts the run `run-vault` after a new tool and one time on each workday, only with `vaultAuto`. The setup turns it on. An update of the app never does, because each run costs money.
+- All data is in the vault, in `<vault>/.foki`. The app keeps nothing else. `inData()` in `server.mjs` gives a path in the open vault. Never keep such a path in a constant, because the person can open another vault.
+- On this computer only (`~/.foki`): the list of the vaults, models, keys, sign-ins, and what agents can use. `IN_VAULT` and `IN_APP` in `vaults.mjs` say where a setting goes. All others are for one vault on this computer. A vault can come from another person, so it never decides about a program, an address of a model, a tool or a start. Keep this rule for each new setting.
+- A run starts itself only if the person set its time and text on this computer (`starts`, `mark()`). If not, it has `held`, and `heldFlow()` in the page asks.
+- `openVault()` changes the vault: not while a run is active. It closes the tools, loads the state again (`mount()`) and tells the windows to reload. Each change from the page has the header `x-vault`, so an old window cannot write into the new vault.
+- A missing vault folder is never made again (`gone()`). The page shows `vaultGone()`.
+- Deals: a note with `type: deal` is the source (`notes.mjs`). `readDoc()` and `listCol()` join it with `meta/deals`, and a change (`PATCH`) uses `rawDoc()`, so that no copy of a note goes into the database.
+- `migrate()` moves the data of version 1 into the vault one time. It checks the copy, and the old files stay in `~/.foki/before-version-2`.
+- Vault notes: `notes()` in `vault.mjs` makes the notes from the database, and `makeVault()` writes them after each change (`changed()`). It writes only in `foki/` and between `foki:start` and `foki:end`. Text below `END` belongs to the person. It never deletes a file, never writes a private entry, and skips a file without `END`. `fillDue()` in `server.mjs` starts the run `run-vault` after a new tool and one time on each workday, only with `vaultAuto`. The setup turns it on. An update of the app never does, because each run costs money.
 - Tools: `toolList()` joins own servers and the tools of a Claude account into one list. `CAT` has the address and the mode (1 token, 2 own OAuth client). `quick()` chooses the way to connect. A disconnected tool is in `toolsOff` of the config: `policy()`, runs and sending leave it out.
 - Tasks for a key result: `taskFor(g)` is the one form. It sets `goal`, `base` (the value of today) and `wait` (days until the check) on the task. `oEff()` compares the value at the start with the value now, or with the value on the day of the check. After that day the row asks "Did it help?", and the user decides (`oAsk()`). Never open the general dialog `flow()` from a key result.
 - The key result of a card: `goalLine()` shows it on the swipe card. An agent writes `goalProposed` (an id or `none`), the user chooses `goal` with "Change" (`oAsk()`). `linkGoals()` in "Activities without a number" starts one agent task that writes only `goalProposed`. A new number clears `base` and `impact` (`oSet()`).
@@ -56,7 +65,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - Quick entry: `electron/main.cjs` opens the page with `?quick=1` in a small window with a global shortcut (`quickKey` in the config, `globalThis.fokiQuick`). `quickRow()` in Settings, General sets it: the user presses the keys (`keyOf()`). `qDraw()` shows one list: who does the text, and the runs that can start. The window stays loaded. It hides when the page changes its title (`qHide()`). Work of the main window (`krSave()`, `record()`, `check()`) must not run there (`QUICK`).
 - Swipe: the card behind the first one (`#p1`) is a copy of `#card` with the real next card. `ghost()` fills it with `show()`: while `GH` is set, `$()` finds the parts of the copy. So `show()` must reach each part with `$()`. `flyOff()` moves a card out, and `render()` then puts the next one in its place without a movement. `peek()` moves the cards behind. Do not set a CSS variable on `#stage` for each movement, because the browser then calculates the whole card again.
 - Shortcuts: `SHORT` in the page is the one list of the shortcuts inside the app (id, name, default, action). `keyHit()` finds the action of a key press, and `recBtn()` records new keys. Only changed ones are in `keys` of the config. Never compare a key with a fixed letter in a new handler, and never show a fixed key in a text: use `keyNow()` and `keyText()`. `keyOf()` reads the layout of the keyboard, because the code `KeyY` is the letter Z on a German keyboard. With `more`, `recBtn()` remembers each key of a combination, held or one after the other.
-- The folder of the vault: `vaultRow()` shows it and changes it. `globalThis.fokiPick` in `electron/main.cjs` opens the folder window of the system. In a browser, the person writes the path.
+- Vaults in the page: `drawVsw()` is the name at the top left, `vaultFlow()` opens another vault, `vaultRows()` is the list in Settings, General. `globalThis.fokiPick` in `electron/main.cjs` opens the folder window of the system. In a browser, the person writes the path.
 - Suggestions: `startSug()` makes a task with the type `Suggest`. The agent writes only into `meta/suggest`. `sugAdd()` writes the accepted ones into `meta/direction`.
 - The app had the name Steering until version 1.1 and Naucrates in version 1.2. `store.mjs` and `main.cjs` still accept the folders `~/.naucrates` and `~/.steering` and the variables `NAUCRATES_*` and `STEERING_*`.
 - If you change a field of a document, change `prompts/_rules.md`, `server/sample.mjs` and the page together.

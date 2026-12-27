@@ -14,8 +14,8 @@
 
 The setup asks for 3 things:
 
-1. **Your name.**
-2. **A folder for agents.** The default is `~/Foki`. A new folder becomes an Obsidian vault. After you connect a tool, an agent fills it. An agent works in this folder and keeps its notes there. An existing folder with notes also works.
+1. **A vault.** Open a folder with notes that you have, or create a new vault. After you connect a tool, an agent fills it.
+2. **Your name.**
 3. **A model.**
 
 Then the page "Company" opens.
@@ -79,6 +79,8 @@ Agents name a key result on each new card, or they say that the work moves none.
 
 The app has a run for your decisions, a daily run and a weekly review. You can add your own runs. You start a run by hand or with a schedule. A schedule works only while the app is open.
 
+A schedule belongs to a vault and to a computer. If the time or the text of a run changed outside of the app, the schedule is off on this computer. Press "Turn on the schedule" to read the text and turn it on.
+
 To change the instructions of a run of the app, copy its file from `prompts/` to `~/.foki/prompts/`. The app then uses your copy.
 
 ## Give work to a person
@@ -99,19 +101,22 @@ Activity, "Waiting" shows what waits for another person.
 
 ## The vault
 
-The folder for agents is an Obsidian vault. To open it, choose "Open folder as vault" in Obsidian and then your folder, for example `~/Foki`. Start with the note `HOME.md`.
+A vault is a folder with notes. It holds all data of Foki, so there is no second place. To see the notes in Obsidian, choose "Open folder as vault" there and then your folder. In a vault that Foki made, start with the note `HOME.md`.
 
+- **Several vaults:** press the name of the vault at the top left to open another one or to create one. Settings, General, "Vaults" shows the list. "Take off the list" keeps all files.
+- **One vault at a time:** agents and schedules work only for the open vault. You cannot change the vault while an agent works.
+- **A moved folder:** if the folder is not there, Foki changes nothing and asks you to find it.
+- **Deals:** a note with `type: deal` in its properties shows on the page "Deals". The note is the source. `meta/deals` in the database only adds what the note does not have.
 - **You write nothing first.** After you connect a tool, an agent fills the vault from it. One time on each workday, it adds what is new. This works while the app is open, and each run uses your model.
-- **The folder `foki/`:** the app writes company, goals, numbers, deals, decisions, waiting, team and tools there. It updates them after each change and uses no model for this. Write your own notes below the line at the end of a note. This text stays.
+- **The folder `foki/`:** the app writes notes about company, goals, numbers, deals, decisions, waiting, team and tools there. A deal that has its own note gets no second one. It updates them after each change and uses no model for this. Write your own notes below the line at the end of a note. This text stays.
 - **`CLAUDE.md`:** the app fills the part between `foki:start` and `foki:end`. Write your own rules above or below it. Each agent reads this file.
-- **Turn it off:** Settings, General, "Vault" has one switch for the data of the app and one for the agent. To start the agent at once, use "Fill the vault" in Settings, Runs.
+- **Turn it off:** Settings, General, "This vault" has one switch for these notes and one for the agent. To start the agent at once, use "Fill the vault" in Settings, Runs.
 - **Your own folders:** you can rename, add or delete folders. Then change the table in `CLAUDE.md`.
 - **Tables:** the files in `views/` need Obsidian 1.9 or newer. You need no plugin.
-- **Backup:** you can make the folder a private Git repository. An agent can then commit its changes. Do not make this repository public.
+- **Backup:** you can make the folder a private Git repository. An agent can then commit its changes. Logs and the state of the runs in `.foki/` are not part of it. Do not make this repository public.
 
 **A folder from an older version:** the app adds only the folder `foki/` to a folder with files. If your `CLAUDE.md` still has the first sentence of the starter vault, the app fills it. To get the new vault, copy the parts that you want from [`vault/`](../vault) into your folder. Keep your own `CLAUDE.md`, `autonomy.md` and `preferences.md`.
 
-- **Another vault:** press "Change" in Settings, General, "Vault". The files in the old folder stay where they are.
 
 ## Shortcuts
 
@@ -134,11 +139,16 @@ The quick entry needs two extra keys, because it works in each app. You can pres
 
 | Path | Content |
 |---|---|
-| `~/.foki/config.json` | Your settings. They override `config.default.json`. |
-| `~/.foki/mcp.json` | Your MCP servers, with the tokens that you entered for them |
-| `~/.foki/secrets.json` | Keys of models and sign-ins to tools |
-| `~/.foki/data/db` | The database. One document is one JSON file. |
-| `~/.foki/prompts` | The instructions of your own runs |
-| `~/Foki` | The folder for agents, an Obsidian vault |
+| `<vault>/.foki/db` | The database: tasks, goals, numbers, deals. One document is one JSON file. |
+| `<vault>/.foki/blobs` | The files that you added |
+| `<vault>/.foki/settings.json` | Your name, the currency, the runs and the shortcuts of this vault |
+| `<vault>/.foki/prompts` | The instructions of your own runs |
+| `<vault>/.foki/sent.json`, `logs`, `state.json` | What was sent, and the history of the runs |
+| `<vault>/foki` | Notes about your data, for you and for agents |
+| `~/.foki/config.json` | The list of your vaults, your models and the settings of the app. They override `config.default.json`. |
+| `~/.foki/secrets.json` | Keys of models, and the key for other apps |
+| `~/.foki/vaults/<id>` | For one vault: its MCP servers, the sign-ins and what agents can use |
+| `~/.foki/prompts` | Your copies of the instructions of the app |
+| `~/.foki/before-version-2` | Your old files after the update from version 1. You can delete this folder when all is in the vault. |
 
 Set `FOKI_HOME` to use another place than `~/.foki`.

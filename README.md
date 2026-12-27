@@ -25,12 +25,12 @@ The app runs on your computer, with your own model and your own MCP servers. Age
 
 ## How it works with Obsidian
 
-Agents need a memory. In Foki, this memory is a folder with Markdown notes on your computer: an [Obsidian](https://obsidian.md) vault. Foki makes the vault, fills it from your connected tools and keeps it current. You write nothing yourself, but you can.
+Foki keeps everything in a folder on your computer: an [Obsidian](https://obsidian.md) vault. Your notes, tasks, goals, numbers, deals and files are in it. Open a vault that you have, or let Foki make one. Use one vault for each company or project.
 
 ```mermaid
 flowchart LR
   T[Your tools] -->|an agent writes notes| V
-  A[Goals, numbers, deals] -->|the app writes them| V
+  A[Tasks, goals, numbers] -->|the app stores them| V
   V[Your vault] -->|agents read it| C[Card]
   C -->|you decide| W[An agent does the work]
   W -->|new and updated notes| V
@@ -39,7 +39,7 @@ flowchart LR
 
 **Set it up**
 
-1. **Choose the folder** at the first start. The default is `~/Foki`. A new or empty folder gets a copy of the starter vault in [`vault/`](vault).
+1. **Open or create a vault** at the first start. Foki shows the vaults that Obsidian knows. A new vault gets a copy of the starter vault in [`vault/`](vault).
 2. **Open it in Obsidian:** choose "Open folder as vault" and then your folder. Start with the note `HOME.md`. You need no plugin and no sign-in.
 3. **Connect your tools** in Settings, "Tools". A few minutes later, an agent starts itself and fills the vault.
 
@@ -49,7 +49,8 @@ flowchart LR
 |---|---|
 | You connect a tool | An agent reads the last 4 weeks in it. It writes notes in `companies/`, `meetings/`, `decisions/` and the other folders |
 | Each workday | The same agent adds what is new in your tools |
-| A goal, a number, a deal or a card changes | The app writes it into `foki/` a moment later. This uses no model |
+| You change something in the app | The app saves it at once in `.foki/` in the vault |
+| A goal, a number or a card changes | The app also writes a note about it into `foki/`. This uses no model |
 | Your company, goals or tools change | The app updates its part of `CLAUDE.md`. Agents read this file first |
 | Before an agent proposes or works | It reads `CLAUDE.md` and the notes that fit |
 | You reject a card and say why | An agent writes a rule with the date into `preferences.md` |
@@ -57,15 +58,24 @@ flowchart LR
 | An agent does a task | It updates the note of the topic, or makes a new one from `templates/` |
 | Each week | The weekly review merges rules in `preferences.md` that say the same |
 
-You can change each note yourself in Obsidian. The next run reads your version. In the folder `foki/`, write below the line at the end of a note: the app replaces only the text above it. Change goals, numbers and deals in the app.
+You can change each note yourself in Obsidian. The next run reads your version. In the folder `foki/`, write below the line at the end of a note: the app replaces only the text above it. Change goals and numbers in the app.
 
-The agent works only while the app is open, and each run uses your model. You can turn it off in Settings, General, "Vault". The daily run and the weekly review are separate. They work if you start them or turn on their schedule.
+The agent works only while the app is open, and each run uses your model. You can turn it off in Settings, General, "This vault". The daily run and the weekly review are separate. They work if you start them or turn on their schedule.
 
-**You already have a vault?** Choose its folder at the first start or in Settings, General, "Vault". Foki does not copy the starter vault into a folder that has files. It adds only the folder `foki/`, and it does not change your `CLAUDE.md`. Agents use the structure of your vault. They can add and change notes there, so make a backup first. To use the structure of the starter vault, copy the parts that you want from [`vault/`](vault).
+**You already have a vault?** Open its folder. Your files stay as they are. Foki adds the folder `.foki/` for its data and the folder `foki/` with notes. If your `CLAUDE.md` has a part for Foki, the app updates only this part. Agents use the structure of your vault. They can add and change notes there, so make a backup first.
+
+**Your deals are notes already?** Foki shows each note with `type: deal` in its properties on the page "Deals". It reads `name`, `company`, `stage`, `value_eur` or `value`, `close_date`, `owner` and `next_step`. If you change the note, the page changes.
+
+**More than one company?** Press the name of the vault at the top left. Each vault has its own tasks, goals, deals, tools and runs. One vault is open at a time, and agents and schedules work only for this vault.
+
+**What stays outside of the vault**
+
+These parts are in `~/.foki` on your computer: the list of your vaults, your models, your keys and sign-ins, the choice of what agents can use, and the sample data. A vault that you share or copy contains none of your keys. If you open a vault from another person, its runs do not start themselves before you turn them on.
 
 **Good to know**
 
-- After an update from version 1.3 or older, turn on "Notes from your tools" in Settings, General, "Vault". The app does not start this agent without your choice.
+- After an update from version 1, Foki moves your data into the vault that you used. A copy of the old files stays in `~/.foki/before-version-2`.
+- After an update from version 1.3 or older, turn on "Notes from your tools" in Settings, General, "This vault". The app does not start this agent without your choice.
 - Obsidian is optional. The notes are normal Markdown files.
 - The model that you choose gets the text of the notes that an agent reads.
 - The folder `examples/` has invented notes. Delete it when you do not need it.
@@ -167,15 +177,15 @@ Foki is also an MCP server. Open Settings, Tools, and press "Connect" at "Use Fo
 | Propose work. The card waits for your decision | Use a function that you did not turn on |
 | Use the functions of your connected tools that you turned on | |
 
-You do not copy a key. "Disconnect all" stops the access of all apps at once. The file `logs/connected-apps.log` in the data folder shows each use. Claude on the web cannot reach Foki, because Foki runs only on your computer. The Linux app file cannot do this yet.
+You do not copy a key. "Disconnect all" stops the access of all apps at once. The file `.foki/logs/connected-apps.log` in the vault shows each use. Claude on the web cannot reach Foki, because Foki runs only on your computer. The Linux app file cannot do this yet.
 
 ## Safety
 
 - **Sending needs you.** The app sends an email, an invite or a Slack message itself, after you press the button. It waits 10 seconds, so you can undo it. A swipe and an invite ask you first. An agent never gets a function that the app knows as sending, signing or paying.
 - **This check has limits.** The app looks at the names of functions. Look at the list of functions of a new server yourself.
 - **Calendar events are an exception.** An event with guests sends an invite at once. If you turn on this function for agents, they can invite people without a card.
-- **Your data stays in files on your computer.** The app has no telemetry and no account. Your model and your connected tools get the data that an agent sends to them.
-- **Your keys** are in the folder `~/.foki`, in `secrets.json` and `mcp.json`. The files are not encrypted. On Mac and Linux, only your user can read them.
+- **Your data stays in your vault on your computer.** Private cards are also in it, so think about this before you share a vault. The app has no telemetry and no account. Your model and your connected tools get the data that an agent sends to them.
+- **Your keys** are in the folder `~/.foki`, in files with the names `secrets.json` and `mcp.json`. They are never in a vault. The files are not encrypted. On Mac and Linux, only your user can read them.
 - **Your Claude Code settings also apply.** An agent with a Claude model can use what you allowed in Claude Code itself. The app blocks the send functions that it knows. Check your own permissions there.
 - **The server** accepts only requests from your computer. Other websites cannot change data or start agents.
 

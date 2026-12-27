@@ -1,7 +1,8 @@
 // Connects the page to the local server: database, live updates, tool calls, files and settings.
 (() => {
   try { const x = new XMLHttpRequest(); x.open('GET', '/api/config', false); x.send(); window.STEER = JSON.parse(x.responseText); } catch { window.STEER = { me: {}, runs: [] }; }
-  const j = async (url, opt) => { const r = await fetch(url, opt); if (!r.ok) { const e = new Error((await r.json().catch(() => ({}))).error || 'request failed'); e.code = r.status === 404 ? 'not-found' : 'unavailable'; throw e; } return r.json(); };
+  const VAULT = window.STEER.vaultId || ''; // a change from this window belongs to this vault. The server refuses it if another vault is open.
+  const j = async (url, opt) => { if (opt?.method) opt.headers = { ...opt.headers, 'x-vault': VAULT }; const r = await fetch(url, opt); if (!r.ok) { const e = new Error((await r.json().catch(() => ({}))).error || 'request failed'); e.code = r.status === 404 ? 'not-found' : 'unavailable'; throw e; } return r.json(); };
   const snap = (id, data) => ({ id, exists: data != null, data: () => (data == null ? undefined : structuredClone(data)) });
   const listeners = new Map(); // collection -> Set of {cb, order, dir, n}
   const cache = new Map();
@@ -24,7 +25,7 @@
   const doc = p => { const [col, id] = p.split('/'), url = '/api/db/' + col + '/' + encodeURIComponent(id), send = (m, d) => j(url, { method: m, headers: { 'content-type': 'application/json' }, body: d === undefined ? undefined : JSON.stringify(d) }).then(() => { refresh(col); });
     return { id, path: p, get: async () => { const r = await j(url); return snap(id, r.exists ? r.data : null); }, set: d => send('PUT', d), update: d => send('PATCH', d), delete: () => send('DELETE') }; };
   const db = { doc, collection: c => query(c) };
-  const es = new EventSource('/api/events'); let ver = ''; es.onmessage = e => { try { const m = JSON.parse(e.data); for (const c of m.cols || []) refresh(c); if (m.v) { if (ver && ver !== m.v) dispatchEvent(new Event('app-update')); ver = m.v; } } catch { } };
+  const es = new EventSource('/api/events'); let ver = ''; es.onmessage = e => { try { const m = JSON.parse(e.data); for (const c of m.cols || []) refresh(c); if (m.vault !== undefined && m.vault !== VAULT) location.reload(); if (m.v) { if (ver && ver !== m.v) dispatchEvent(new Event('app-update')); ver = m.v; } } catch { } };
   es.onopen = () => { for (const c of listeners.keys()) refresh(c); };
   const mcp = {
     listTools: () => j('/api/tools'),

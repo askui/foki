@@ -9,7 +9,8 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
-import { HOME, env, writePrivate, launch } from './store.mjs';
+import { HOME, writePrivate, launch } from './store.mjs';
+import { makeVaults, home } from './vaults.mjs'; import { makeNotes } from './notes.mjs';
 import { makeSender, SLACK } from './send.mjs';
 import { makeVault } from './vault.mjs'; import { makeFinder } from './find.mjs';
 import { makeServe } from './serve.mjs';
@@ -17,62 +18,67 @@ import { sampleDocs, sampleResult } from './sample.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const DATA = env('DATA') || path.join(HOME, 'data');
-const BLOBS = path.join(DATA, 'blobs'), LOGS = path.join(DATA, 'logs'), STATE = path.join(DATA, 'state.json'), CONFIG = env('CONFIG') || path.join(HOME, 'config.json');
-for (const d of [path.join(DATA, 'db'), path.join(DATA, 'sample'), BLOBS, LOGS]) fs.mkdirSync(d, { recursive: true });
+const vaults = makeVaults({ root: ROOT }), moved = vaults.migrate(); if (moved) console.log('[vault] The data of the app is now in ' + moved);
+vaults.keys();
+// All data is in the vault that is open: <vault>/.foki. The sample data has its own folder on this computer. In this mode no agent starts and nothing is sent.
+const inData = (...p) => path.join(vaults.data(), ...p), dbDir = () => inData('db'), workspace = () => vaults.folder() || HOME;
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
-export function loadConfig() {
-  const base = readJson(path.join(ROOT, 'config.default.json'), {});
-  const own = readJson(CONFIG, {});
-  if (!own.workspace) { const w = ['Foki', 'Naucrates', 'Steering'].find(n => fs.existsSync(path.join(os.homedir(), n))); if (w) base.workspace = '~/' + w; } // the defaults of the earlier names
-  return { ...base, ...own, agent: { ...(base.agent || {}), ...(own.agent || {}) }, runs: own.runs ? [...own.runs, ...(base.runs || []).filter(r => !own.runs.some(o => o.id === r.id))] : base.runs || [], tools: { ...(base.tools || {}), ...(own.tools || {}) } };
-}
-let config = loadConfig(), PORT = 4774;
-// The sample data has its own folder. In this mode no agent starts and nothing is sent.
-const dbDir = () => path.join(DATA, config.sample ? 'sample' : 'db'), workspace = () => path.resolve(HOME, home(config.workspace));
-const settings = makeSettings({ configFile: CONFIG, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.resolve(HOME, config.agent.mcpConfig || 'mcp.json'), runs: () => config.runs, checkWorkspace, startSample, promptOf: r => promptFile(r), nextRun: c => nextRun(c), callback: () => 'http://localhost:' + PORT + '/oauth/callback', folder: () => workspace(), claude: claudeCode });
+let config = vaults.load(), PORT = 4774; const loadConfig = () => vaults.load();
+const settings = makeSettings({ vaults, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.join(vaults.here(vaults.cur()?.id), 'mcp.json'), runs: () => config.runs, startSample, openVault, nextRun: c => nextRun(c), callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
 function claudeCode() { const command = findCommand(config.agent.command); return /^claude(\.\w+)?$/.test(path.basename(command)) ? { command, cwd: fs.existsSync(workspace()) ? workspace() : HOME } : null; }
-const promptFile = r => { const own = path.resolve(HOME, r.prompt); return fs.existsSync(own) ? own : path.resolve(ROOT, r.prompt); };
-// The workspace is the folder where agents read and write. A new or empty folder gets a copy of vault/. A folder with files stays as it is.
-function checkWorkspace(p) {
-  const d = path.resolve(HOME, home(p)), no = m => { throw Object.assign(new Error(m), { status: 400 }); };
-  if (d === path.parse(d).root || d === os.homedir()) no('Choose a folder of its own. Agents can change each file in it.'); if (d === HOME || (HOME + path.sep).startsWith(d + path.sep) || d.startsWith(HOME + path.sep)) no('This folder holds the settings of the app. Choose another one.');
-  if (fs.existsSync(d) && !fs.statSync(d).isDirectory()) no('This is a file. Choose a folder.');
-  try { fs.mkdirSync(d, { recursive: true }); if (!fs.readdirSync(d).some(n => n !== '.DS_Store')) fs.cpSync(path.join(ROOT, 'vault'), d, { recursive: true }); } catch (e) { no('The app cannot write in this folder: ' + e.message); } return d;
-}
-function startSample() { const d = path.join(DATA, 'sample'); fs.rmSync(d, { recursive: true, force: true }); state.sample = {}; for (const [k, v] of Object.entries(sampleDocs())) { const f = path.join(d, k + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); } }
-const sender = makeSender({ claude: claudeCode, logFile: path.join(DATA, 'sent.json') });
+function startSample() { const root = path.join(HOME, 'sample'), d = path.join(root, 'db'); fs.rmSync(root, { recursive: true, force: true }); for (const n of ['blobs', 'logs']) fs.mkdirSync(path.join(root, n), { recursive: true }); state.sample = {}; for (const [k, v] of Object.entries(sampleDocs())) { const f = path.join(d, k + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); } }
+const sender = makeSender({ claude: claudeCode, logFile: () => inData('sent.json') });
 if (!process.versions.electron) for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(0)); // the handler below then stops the agents
 try { for (const n of fs.readdirSync(os.tmpdir())) if (/^foki-local-\w+(\.rules)?\.json$/.test(n)) { const f = path.join(os.tmpdir(), n); if (Date.now() - fs.statSync(f).mtimeMs > 864e5) fs.unlinkSync(f); } } catch { } // left by a crash
 process.on('exit', () => { sender.close(); for (const c of running.values()) c?.kill?.(); for (const f of [...temps]) f(); });
-const state = readJson(STATE, { runs: {} }), lastRuns = () => config.sample ? (state.sample ??= {}) : state.runs;
-const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 1));
+let state = { runs: {} }; const lastRuns = () => config.sample ? (state.sample ??= {}) : state.runs;
+const saveState = () => { if (!vaults.there(vaults.cur())) return; const { sample, ...s } = state, f = path.join(vaults.folder(), '.foki', 'state.json'); fs.writeFileSync(f + '.tmp', JSON.stringify(s, null, 1)); fs.renameSync(f + '.tmp', f); };
 
-// ---------- database: <data>/db/<collection>/<id>.json ----------
+// ---------- the open vault ----------
+let watcher = null;
+function mount() {
+  config = loadConfig(); vaults.keys(); watcher?.close(); watcher = null; const v = vaults.cur(); deals.reset(); state = { runs: {} }; if (!vaults.there(v)) { finder.changed(); return; }
+  try { vaults.prepare(v.path); } catch (e) { console.error('[vault]', e.message); } const s = readJson(path.join(v.path, '.foki', 'state.json'), {}); state = { ...s, runs: s.runs || {} };
+  if (!config.sample) for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING') { st.last_run.status = 'FAILED'; st.last_run.finished_at = new Date().toISOString(); release(st.last_run); } // the app was closed during a run
+  // One watcher for the whole vault: the documents that an agent writes, and the notes of the person
+  try { watcher = fs.watch(v.path, { recursive: true }, (_e, f) => { const rel = String(f || '').replace(/\\/g, '/'), p = rel.split('/'); if (p[0] === '.foki') { if (!config.sample && p[1] === 'db' && p.length === 4 && p[3].endsWith('.json')) changed(p[2]); } else touched(rel); }); watcher.on('error', () => { }); } catch { }
+  finder.changed(); vault.changed();
+}
+const late = new Set(); let lateT = null; const touched = rel => { if (late.size < 200) late.add(rel); else { late.clear(); late.add(''); } clearTimeout(lateT); lateT = setTimeout(() => { const l = [...late]; late.clear(); for (const r of l) deals.touch(r); }, 300); lateT.unref?.(); };
+// Opens another vault. The windows load themselves again. A change from a window that still shows the old vault does not go into the new one.
+async function openVault(id) {
+  const no = () => { if (running.size) throw Object.assign(new Error('An agent still works in this vault. Wait until it ends, or stop it.'), { status: 409 }); }; if (vaults.cur()?.id === id && vaults.there(vaults.cur()) && watcher) return; no(); await settings.close(); no();
+  sender.close(); vault.flush(); for (const r of late) deals.touch(r); late.clear(); vaults.use(id); mount(); setTimeout(() => { for (const c of clients) c.write('data: ' + JSON.stringify({ vault: vaults.cur()?.id || '' }) + '\n\n'); }, 400).unref?.(); // the window that asked for it opens its next page first
+}
+
+// ---------- database: <vault>/.foki/db/<collection>/<id>.json ----------
 const safe = s => /^[\w.-]{1,120}$/.test(s) && !s.startsWith('.');
 const file = (col, id) => { if (!safe(col) || !safe(id)) throw Object.assign(new Error('bad path'), { status: 400 }); return path.join(dbDir(), col, id + '.json'); };
-const readDoc = (col, id) => readJson(file(col, id), undefined);
+const rawDoc = (col, id) => readJson(file(col, id), undefined), viewDoc = (col, id, d) => col === 'meta' && id === 'deals' ? deals.index(d) : col === 'deals' ? deals.full(id, d) : d, readDoc = (col, id) => viewDoc(col, id, rawDoc(col, id));
 function listCol(col) {
   if (!safe(col)) return [];
   let names = []; try { names = fs.readdirSync(path.join(dbDir(), col)); } catch { }
   const out = [];
-  for (const n of names) if (n.endsWith('.json')) { const d = readJson(path.join(dbDir(), col, n), undefined); if (d && typeof d === 'object') out.push({ id: n.slice(0, -5), data: d }); }
+  for (const n of names) if (n.endsWith('.json')) { const d = readJson(path.join(dbDir(), col, n), undefined); if (d && typeof d === 'object') out.push({ id: n.slice(0, -5), data: viewDoc(col, n.slice(0, -5), d) }); }
+  for (const id of col === 'meta' ? ['deals'] : col === 'deals' ? deals.slugs() : []) if (!out.some(x => x.id === id)) { const data = viewDoc(col, id, undefined); if (data) out.push({ id, data }); }
   return out;
 }
 function writeDoc(col, id, data) {
-  const f = file(col, id); fs.mkdirSync(path.dirname(f), { recursive: true });
+  if (!vaults.alive()) throw vaults.gone(); const f = file(col, id); fs.mkdirSync(path.dirname(f), { recursive: true });
   const tmp = f + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data, null, 1)); fs.renameSync(tmp, f); changed(col);
 }
 
 // ---------- search, and Foki as an MCP server for other apps ----------
 process.env.FOKI_INSIDE = '1'; // each program that the app starts inherits this. So a run of an agent does not get Foki as a tool of itself.
+// Deals come from the notes of the vault. Then the index of the database only adds what no note has.
+const deals = makeNotes({ dir: () => vaults.folder(), on: () => !config.sample && vaults.there(vaults.cur()), changed: () => { changed('meta'); changed('deals'); } });
 const finder = makeFinder({ list: listCol, runName: id => config.runs.find(r => r.id === id)?.name || id });
-const serve = makeServe({ finder, readDoc, writeDoc, list: listCol, settings, sender, sample: () => !!config.sample, log: (by, what) => { try { fs.appendFileSync(path.join(LOGS, 'connected-apps.log'), new Date().toISOString() + ' ' + by.replace(/[^\w .()-]/g, '') + ': ' + what.replace(/[\r\n]/g, ' ') + '\n'); } catch { } } });
+const serve = makeServe({ finder, readDoc, writeDoc, list: listCol, settings, sender, sample: () => !!config.sample, log: (by, what) => { try { fs.appendFileSync(inData('logs', 'connected-apps.log'), new Date().toISOString() + ' ' + by.replace(/[^\w .()-]/g, '') + ': ' + what.replace(/[\r\n]/g, ' ') + '\n'); } catch { } } });
 
 // ---------- the vault: the app writes its own data into foki/, and an agent fills the other notes from the connected tools ----------
-const FILL = 'run-vault', vaultOn = () => !!config.ready && !config.sample && config.vaultSync !== false;
-const vault = makeVault({ dir: () => checkWorkspace(config.workspace), on: vaultOn, db: { list: listCol, doc: readDoc, get tools() { return settings.connected(); } } });
+const FILL = 'run-vault', vaultOn = () => !!config.ready && !config.sample && config.vaultSync !== false && vaults.there(vaults.cur());
+const vault = makeVault({ dir: () => vaults.folder(), on: vaultOn, db: { list: listCol, doc: readDoc, get tools() { return settings.connected(); } } });
 const vs = () => (state.vault ??= {}), toolKeys = () => settings.connected().map(t => t.key), newTools = () => settings.connected().filter(t => !(vs().done || []).includes(t.key));
 // When the agent starts itself: some time after a new tool is there, and one time on each workday. A failed or stopped run does not start again before the next workday.
 let seenTools = '', seenAt = 0;
@@ -91,11 +97,9 @@ function changed(col) { finder.changed(); vault.changed(); pending.add(col); cle
 // The version of the page. An open window loads itself again when it changes.
 const pageV = () => { try { return ['index.html', 'shim.js'].map(f => Math.round(fs.statSync(path.join(ROOT, 'app', f)).mtimeMs)).join('-'); } catch { return ''; } };
 let vT; try { fs.watch(path.join(ROOT, 'app'), () => { clearTimeout(vT); vT = setTimeout(() => { for (const c of clients) c.write('data: ' + JSON.stringify({ v: pageV() }) + '\n\n'); }, 800); vT.unref?.(); }); } catch { }
-try { fs.watch(DATA, { recursive: true }, (_e, f) => { const p = String(f || '').split(/[\\/]/); if (p.length === 3 && p[0] === path.basename(dbDir()) && p[2].endsWith('.json')) changed(p[1]); }); } catch { }
 
 // ---------- agent runs ----------
 const runById = id => config.runs.find(r => r.id === id);
-const home = p => String(p || '.').trim().replace(/^~(?=$|[\\/])/, () => os.homedir());
 const fill = (t, v) => String(t).replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m);
 function nextRun(cron, from = new Date()) {
   if (!cron) return null; const f = cron.trim().split(/\s+/); if (f.length !== 5) return null;
@@ -119,29 +123,31 @@ async function fire(id, text, by) {
   const run = runById(id); if (!run) throw Object.assign(new Error('unknown run ' + id), { code: 'not_found' });
   if (running.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' });
   if (config.sample) return sampleRun(id, text);
-  let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
+  if (!vaults.cur() || !vaults.alive()) throw Object.assign(vaults.gone(), { code: 'no_vault' }); let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(vaults.promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
   running.set(id, null); try { if (id === FILL) text += fillText(); return await begin(run, prompt, text, by); } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
 }
 async function begin(run, prompt, text, by) {
   const id = run.id, m = settings.resolve(run.model || config.agent.model), mcp = await settings.forRun();
-  const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = path.join(LOGS, new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
+  const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = inData('logs', new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
   const mcpFile = path.join(os.tmpdir(), 'foki-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { temps.delete(clean); for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } };
-  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: DATA, workspace: checkWorkspace(config.workspace), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
+  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: vaults.data(), workspace: workspace(), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
   vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|today|now)\}/g, (x, k) => vars[k]);
   const cwd = vars.workspace, api = m.format !== 'claude'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}) };
   if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }
-  else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); const long = WIN && ok.join().length > 8000; if (ok.length && !long) args.push('--allowedTools', ok.join(',')); if (!args.includes('--settings')) { writePrivate(denyFile, JSON.stringify({ permissions: { ...(long ? { allow: ok } : {}), deny: await settings.denied().catch(() => []) } })); args.push('--settings', denyFile); } }
+  else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); const long = WIN && ok.join().length > 8000; if (ok.length && !long) args.push('--allowedTools', ok.join(',')); if (!args.includes('--settings')) { writePrivate(denyFile, JSON.stringify({ permissions: { ...(long ? { allow: ok } : {}), deny: [...await settings.denied().catch(() => []), ...guarded()] } })); args.push('--settings', denyFile); } }
   const out = fs.openSync(log, 'a'); fs.writeSync(out, `# ${run.name} (${id}), started by ${by}\n# model ${m.name}\n# ${command} ${args.map(a => a.length > 80 ? JSON.stringify(a.slice(0, 80) + '...') : JSON.stringify(a)).join(' ')}\n# cwd ${cwd}\n\n`);
-  const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log, refs: [...new Set(String(text || '').match(/\bitems\/[\w-]+/g) || [])] } }; saveState();
+  const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log: path.basename(log), refs: [...new Set(String(text || '').match(/\bitems\/[\w-]+/g) || [])] } }; saveState();
   let child;
-  try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = launch(command, args, { cwd, env: { ...env, FOKI_DATA: DATA }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
+  try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = launch(command, args, { cwd, env: { ...env, FOKI_DATA: vars.data }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
   catch (e) { clean(); finish(id, session, 'FAILED'); throw Object.assign(new Error('The agent did not start: ' + e.message), { code: 'spawn_failed' }); }
   running.set(id, child);
-  if (api) { child.stdin.on('error', () => { }); child.stdin.end(JSON.stringify({ format: m.format, model: m.model, baseUrl: m.baseUrl, key: m.key, prompt: vars.prompt, workspace: vars.workspace, db: dbDir(), data: DATA, project: ROOT, servers: mcp.servers, allowed: mcp.allowed })); }
+  if (api) { child.stdin.on('error', () => { }); child.stdin.end(JSON.stringify({ format: m.format, model: m.model, baseUrl: m.baseUrl, key: m.key, prompt: vars.prompt, workspace: vars.workspace, db: vars.db, data: vars.data, project: ROOT, servers: mcp.servers, allowed: mcp.allowed })); }
   child.on('error', e => { clean(); try { fs.writeSync(out, '\n# did not start: ' + e.message + '\n'); } catch { } finish(id, session, 'FAILED'); });
   child.on('exit', code => { clean(); fs.writeSync(out, `\n# exit ${code}\n`); fs.closeSync(out); finish(id, session, child.stopped ? 'STOPPED' : code === 0 ? 'SUCCEEDED' : 'FAILED'); });
   return { session_id: session, status: 'RUNNING' };
 }
+// An agent writes documents and notes. The settings of the vault, the list of sent messages and the instructions of the runs belong to the app.
+const guarded = () => ['settings.json', 'state.json', 'sent.json', 'prompts/**'].map(f => 'Edit(//' + inData(f).replace(/\\/g, '/').replace(/^([A-Za-z]):/, '$1').replace(/^\//, '') + ')');
 const running = new Map(), temps = new Set();
 // The person stops a run. The answer comes after the process ended, so the agent writes nothing after it.
 async function stop(id) {
@@ -151,7 +157,7 @@ async function stop(id) {
 function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); if (id === FILL && status === 'SUCCEEDED') Object.assign(vs(), { done: vs().next || [], ok: lr.fired_at }); saveState(); if (status !== 'STOPPED') release(lr); } }
 // A card must not stay on "running" after its agent ended. The person then decides what happens next.
 function release(lr) { for (const ref of lr.refs || []) try { const k = ref.split('/')[1], d = readDoc('items', k); if (d?.status === 'running') writeDoc('items', k, { ...d, status: 'failed', filed: false, at: new Date().toISOString(), result: 'The agent ended before it finished this. Check what is done already, then let an agent try again.' }); } catch (e) { console.error('[release]', ref, e.message); } }
-for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING') { st.last_run.status = 'FAILED'; st.last_run.finished_at = new Date().toISOString(); release(st.last_run); } // the app was closed during a run
+mount();
 // In the sample mode this takes the place of an agent: it only marks the cards.
 function sampleRun(id, text) {
   const session = 'sample-' + Date.now().toString(36), lr = { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '' }, docs = [...new Set(text.match(/\b(items|ideas|runs|meta)\/[\w-]+/g) || [])].map(x => x.split('/')); lastRuns()[id] = { last_run: lr }; let stopped = false;
@@ -160,13 +166,13 @@ function sampleRun(id, text) {
   const end = []; running.set(id, { once: (e, f) => end.push(f), kill() { stopped = true; clearTimeout(t1); clearTimeout(t2); running.delete(id); lr.status = 'STOPPED'; lr.finished_at = new Date().toISOString(); for (const f of end) f(); } });
   return { session_id: session, status: 'RUNNING' };
 }
-const listRuns = () => config.runs.map(r => ({ id: r.id, name: r.name, cron_expression: r.cron || '', enabled: r.enabled !== false, next_run_at: r.enabled !== false && r.cron ? nextRun(r.cron)?.toISOString() || null : null, last_run: lastRuns()[r.id]?.last_run || null }));
+const listRuns = () => config.runs.map(r => ({ id: r.id, name: r.name, cron_expression: r.cron || '', enabled: r.enabled !== false, held: !!r.held, next_run_at: r.enabled !== false && r.cron ? nextRun(r.cron)?.toISOString() || null : null, last_run: lastRuns()[r.id]?.last_run || null }));
 async function scheduled(r, why = '') { // the run document takes the report, the same as for a run that the person starts
   const key = 'r' + Date.now(), d = { task: r.id, by: 'schedule', why, at: new Date().toISOString(), items: [], status: 'started', session: '', finished: '', step: '', result: '' }; writeDoc('runs', key, d);
   try { const x = await fire(r.id, 'This is a scheduled run. The run document is runs/' + key + '. Do the full run.', 'schedule'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); } catch (e) { writeDoc('runs', key, { ...d, status: 'failed', finished: new Date().toISOString(), result: 'The run did not start: ' + e.message }); throw e; }
 }
 let lastTick = Date.now(); const planned = {}; // the local minute of the last planned start, so that the double hour in autumn starts a run one time
-setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (!n || n > now || config.sample) continue; const at = n.toLocaleString('sv-SE'); if (planned[r.id] === at) continue; planned[r.id] = at; scheduled(r).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
+setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (!n || n > now || config.sample || !config.ready || !vaults.alive() || loadConfig().runs.find(x => x.id === r.id)?.enabled === false) continue; const at = n.toLocaleString('sv-SE'); if (planned[r.id] === at) continue; planned[r.id] = at; scheduled(r).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
 
 // ---------- tool calls from the app ----------
 async function callTool(server, tool, args) {
@@ -214,6 +220,7 @@ export function start(port = +process.env.PORT || config.port || 4774) {
         const r = m && typeof m === 'object' && !Array.isArray(m) ? await serve.answer(m, by.replace(/[^\w .()-]/g, '').slice(0, 40) || 'another app') : { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Send one message at a time.' } }; if (r) return send(res, 200, r); res.writeHead(202, FRAME); return res.end();
       }
       if (p === '/api/find') { if (foreign) return send(res, 403, { error: 'only the app can search' }); return send(res, 200, finder.find(u.searchParams.get('q') || '', { limit: Math.min(200, +u.searchParams.get('n') || 40) })); }
+      const seen = req.headers['x-vault']; if (!reads && seen !== undefined && !p.startsWith('/api/settings') && seen !== (vaults.cur()?.id || '')) return send(res, 409, { error: 'Another vault is open now. Reload the window.' });
       if (p.startsWith('/api/db/')) {
         const [col, id] = p.slice(8).split('/');
         if (req.method === 'GET') return id ? send(res, 200, { exists: readDoc(col, id) !== undefined, data: readDoc(col, id) ?? null }) : send(res, 200, { docs: listCol(col) });
@@ -221,14 +228,14 @@ export function start(port = +process.env.PORT || config.port || 4774) {
         if (req.method === 'DELETE') { try { fs.unlinkSync(file(col, id)); } catch { } changed(col); return send(res, 200, { ok: true }); }
         const d = JSON.parse((await body(req)).toString('utf8') || '{}');
         if (req.method === 'PUT') { writeDoc(col, id, d); return send(res, 200, { ok: true }); }
-        if (req.method === 'PATCH') { const old = readDoc(col, id); if (old === undefined) return send(res, 404, { error: 'not-found' }); writeDoc(col, id, { ...old, ...d }); return send(res, 200, { ok: true }); }
+        if (req.method === 'PATCH') { const old = rawDoc(col, id); if (old === undefined) return send(res, 404, { error: 'not-found' }); writeDoc(col, id, { ...old, ...d }); return send(res, 200, { ok: true }); }
       }
-      if (p === '/api/blob' && req.method === 'POST') { const b = await body(req), id = crypto.createHash('sha256').update(b).digest('hex').slice(0, 32), type = String(req.headers['content-type'] || 'application/octet-stream'); fs.writeFileSync(path.join(BLOBS, id), b); fs.writeFileSync(path.join(BLOBS, id + '.type'), type); return send(res, 200, { id, url: '/_blob/' + id, contentType: type, size: b.length }); }
-      if (p.startsWith('/_blob/')) { const id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } const b = fs.readFileSync(path.join(BLOBS, id)), h = b.toString('latin1', 0, 8); type = h.startsWith('%PDF-') ? 'application/pdf' : h.startsWith('\x89PNG') ? 'image/png' : h.startsWith('\xff\xd8\xff') ? 'image/jpeg' : type.split(';')[0].trim().toLowerCase(); return send(res, 200, b, ...(SHOW.test(type) ? [type] : ['application/octet-stream', { 'content-disposition': 'attachment', 'content-security-policy': "sandbox; default-src 'none'" }])); }
+      if (p === '/api/blob' && req.method === 'POST') { if (!vaults.alive()) throw vaults.gone(); const BLOBS = inData('blobs'), b = await body(req), id = crypto.createHash('sha256').update(b).digest('hex').slice(0, 32), type = String(req.headers['content-type'] || 'application/octet-stream'); fs.writeFileSync(path.join(BLOBS, id), b); fs.writeFileSync(path.join(BLOBS, id + '.type'), type); return send(res, 200, { id, url: '/_blob/' + id, contentType: type, size: b.length }); }
+      if (p.startsWith('/_blob/')) { const BLOBS = inData('blobs'), id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } const b = fs.readFileSync(path.join(BLOBS, id)), h = b.toString('latin1', 0, 8); type = h.startsWith('%PDF-') ? 'application/pdf' : h.startsWith('\x89PNG') ? 'image/png' : h.startsWith('\xff\xd8\xff') ? 'image/jpeg' : type.split(';')[0].trim().toLowerCase(); return send(res, 200, b, ...(SHOW.test(type) ? [type] : ['application/octet-stream', { 'content-disposition': 'attachment', 'content-security-policy': "sandbox; default-src 'none'" }])); }
       if (p === '/api/tool' && req.method === 'POST') { const { server: s, tool, args } = JSON.parse((await body(req)).toString('utf8')); if (s !== 'Runs' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can use a tool' }); try { return send(res, 200, await callTool(s, tool, args || {})); } catch (e) { return send(res, 200, { error: { code: e.code || 'unknown', message: e.message } }); } }
       if (p === '/api/tools') return send(res, 200, { servers: [{ server: 'Runs', tools: [{ name: 'fire_trigger' }, { name: 'stop_trigger' }, { name: 'list_triggers' }] }, ...[...new Set(Object.keys(config.tools).map(k => k.split('.')[0]))].map(s => ({ server: s, tools: [] }))] });
-      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'foki', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: workspace(), home: HOME, keys: config.keys || {}, pick: !!globalThis.fokiPick, currency: config.currency || 'EUR', vault: { sync: config.vaultSync !== false, auto: !!config.vaultAuto, ...vault.state(), ok: state.vault?.ok || '' }, runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
-      if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; return lr?.log && fs.existsSync(lr.log) ? send(res, 200, fs.readFileSync(lr.log), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
+      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'foki', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: vaults.folder(), vaultId: vaults.cur()?.id || '', vaults: vaults.all(), missing: !!vaults.cur() && !vaults.there(vaults.cur()), home: HOME, keys: config.keys || {}, pick: !!globalThis.fokiPick, currency: config.currency || 'EUR', vault: { sync: config.vaultSync !== false, auto: !!config.vaultAuto, ...vault.state(), ok: state.vault?.ok || '' }, runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
+      if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; const lf = lr?.log && inData('logs', String(lr.log).split(/[\\/]/).pop()); return lf && fs.existsSync(lf) ? send(res, 200, fs.readFileSync(lf), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
       if (p.startsWith('/api/settings')) { // only the app itself, never another local page
         if (foreign) return send(res, 403, { error: 'only the app can change settings' });
         const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; const out = await settings.handle(req.method, p.slice(13) || '/', b); if (req.method === 'POST') { finder.changed(); vault.changed(); } return send(res, 200, out);

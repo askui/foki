@@ -1,12 +1,10 @@
 {
   "port": 4774,
-  "workspace": "~/Foki",
   "currency": "EUR",
   "agent": {
     "command": "claude",
     "model": "sonnet",
-    "mcpConfig": "mcp.json",
-    "args": ["-p", "{prompt}", "--model", "{model}", "--mcp-config", "{mcpConfig}", "--add-dir", "{db}", "{data}/blobs", "--permission-mode", "acceptEdits"],
+    "args": ["-p", "{prompt}", "--model", "{model}", "--mcp-config", "{mcpConfig}", "--permission-mode", "acceptEdits"],
     "env": {}
   },
   "tools": {
