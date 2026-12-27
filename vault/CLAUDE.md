@@ -1,16 +1,19 @@
 # CLAUDE.md: rules for agents in this vault
 
-This folder is the memory for the agents of the app Foki. The app gives each agent the general rules. Write here what is special for you and your work.
+This folder is the memory for the agents of the app Foki. The app gives each agent the general rules. Foki fills the first part itself from your tools and your goals. You can add your own rules at each time.
 
 ## Who I am
 
-Write two or three sentences here: your role, your company or project, and what you work on.
+<!-- foki:start. Foki writes this part. -->
+No data yet. Connect a tool in Foki.
+<!-- foki:end -->
 
 ## Where things are
 
 | Need | Look in |
 |---|---|
 | Map of all folders | `HOME.md` |
+| Company, goals, numbers, deals and decisions | `foki/foki.md` |
 | What I want and what agents learned | `preferences.md` |
 | What agents can do without approval | `autonomy.md` |
 | Daily briefs | `briefs/YYYY-MM-DD.md` |
@@ -20,7 +23,7 @@ Write two or three sentences here: your role, your company or project, and what 
 | How to do a task that comes again | `playbooks/` |
 | The form of a new note | `templates/` |
 
-Cards, deals, numbers and goals are in the database of the app. Do not copy them into notes.
+The app writes the folder `foki/` from its database. Do not change these notes, and do not copy their numbers into other notes. Link them.
 
 ## How to write notes
 
@@ -35,4 +38,4 @@ Cards, deals, numbers and goals are in the database of the app. Do not copy them
 
 - Write in short sentences.
 - Never delete a file that you did not make.
-- Never change a file in `.obsidian/`.
+- Never change a file in `.obsidian/` or in `foki/`.

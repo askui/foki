@@ -25,10 +25,12 @@ The app runs on your computer, with your own model and your own MCP servers. Age
 
 ## How it works with Obsidian
 
-Agents need a memory. In Foki, this memory is a folder with Markdown notes on your computer: an [Obsidian](https://obsidian.md) vault. You and the agents read and write the same notes.
+Agents need a memory. In Foki, this memory is a folder with Markdown notes on your computer: an [Obsidian](https://obsidian.md) vault. Foki makes the vault, fills it from your connected tools and keeps it current. You write nothing yourself, but you can.
 
 ```mermaid
 flowchart LR
+  T[Your tools] -->|an agent writes notes| V
+  A[Goals, numbers, deals] -->|the app writes them| V
   V[Your vault] -->|agents read it| C[Card]
   C -->|you decide| W[An agent does the work]
   W -->|new and updated notes| V
@@ -39,26 +41,31 @@ flowchart LR
 
 1. **Choose the folder** at the first start. The default is `~/Foki`. A new or empty folder gets a copy of the starter vault in [`vault/`](vault).
 2. **Open it in Obsidian:** choose "Open folder as vault" and then your folder. Start with the note `HOME.md`. You need no plugin and no sign-in.
-3. **Write in `CLAUDE.md`** who you are and which rules apply. Agents read this file first.
+3. **Connect your tools** in Settings, "Tools". A few minutes later, an agent starts itself and fills the vault.
 
-**What agents do with it**
+**What Foki writes**
 
 | When | What happens in the vault |
 |---|---|
+| You connect a tool | An agent reads the last 4 weeks in it. It writes notes in `companies/`, `meetings/`, `decisions/` and the other folders |
+| Each workday | The same agent adds what is new in your tools |
+| A goal, a number, a deal or a card changes | The app writes it into `foki/` a moment later. This uses no model |
+| Your company, goals or tools change | The app updates its part of `CLAUDE.md`. Agents read this file first |
 | Before an agent proposes or works | It reads `CLAUDE.md` and the notes that fit |
 | You reject a card and say why | An agent writes a rule with the date into `preferences.md` |
-| After a meeting with a record | The daily run writes a note in `meetings/` and updates the note in `companies/` |
 | Each day | The daily run saves a short brief in `briefs/` |
 | An agent does a task | It updates the note of the topic, or makes a new one from `templates/` |
 | Each week | The weekly review merges rules in `preferences.md` that say the same |
 
-You can change each note yourself in Obsidian. The next run reads your version. The daily run and the weekly review work only if you start them or turn on their schedule.
+You can change each note yourself in Obsidian. The next run reads your version. In the folder `foki/`, write below the line at the end of a note: the app replaces only the text above it. Change goals, numbers and deals in the app.
 
-**You already have a vault?** Choose its folder at the first start or in Settings, General, "Folder for agents". Foki copies nothing into a folder that has files. During a run, agents can add and change notes there, so make a backup first. To use the structure of the starter vault, copy the parts that you want from [`vault/`](vault).
+The agent works only while the app is open, and each run uses your model. You can turn it off in Settings, General, "Vault". The daily run and the weekly review are separate. They work if you start them or turn on their schedule.
+
+**You already have a vault?** Choose its folder at the first start or in Settings, General, "Vault". Foki does not copy the starter vault into a folder that has files. It adds only the folder `foki/`, and it does not change your `CLAUDE.md`. Agents use the structure of your vault. They can add and change notes there, so make a backup first. To use the structure of the starter vault, copy the parts that you want from [`vault/`](vault).
 
 **Good to know**
 
-- Cards, deals, goals and numbers are not in the vault. They are in the database of the app.
+- After an update from version 1.3 or older, turn on "Notes from your tools" in Settings, General, "Vault". The app does not start this agent without your choice.
 - Obsidian is optional. The notes are normal Markdown files.
 - The model that you choose gets the text of the notes that an agent reads.
 - The folder `examples/` has invented notes. Delete it when you do not need it.
@@ -104,11 +111,13 @@ The installers are not signed with a developer certificate yet. This is the reas
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
 | **Settings** | Your company, runs, models, tools and your direction |
 
-**Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser. You can change it in Settings, General.
+**Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser.
+
+**Your own shortcuts.** Open Settings, General, press the button of a shortcut and then press your keys. This works for the quick entry, for search, for each action on a card and for each page.
 
 **One question for each card: who does it?** An agent, you or a person. You can change it at each time, and you can ask a person for an opinion before you decide.
 
-**A setup for your company.** Connect your tools and press "Learn my company". An agent reads your calendar, emails, CRM or invoices and changes nothing there. Then it suggests the stages of your sales, goals, regular runs and first tasks. It also names tools that are missing. You add, change or skip each suggestion. You can start again at each time in Settings, Company.
+**A setup for your company.** Connect your tools. An agent then starts itself. It reads your calendar, emails, CRM or invoices and changes nothing there. Then it suggests the stages of your sales, goals, regular runs and first tasks. It also names tools that are missing. You add, change or skip each suggestion. You can start again at each time in Settings, Company.
 
 **Goals from your vision.** An agent suggests objectives and key results that your tools can measure. You add, change or skip each one.
 

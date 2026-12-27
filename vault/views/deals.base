@@ -1,0 +1,27 @@
+filters:
+  and:
+    - 'type == "deal"'
+    - '!removed'
+properties:
+  file.name:
+    displayName: Deal
+  note.company:
+    displayName: Company
+  note.stage:
+    displayName: Stage
+  note.value:
+    displayName: Value
+  note.close:
+    displayName: Close
+  note.next:
+    displayName: Next step
+views:
+  - type: table
+    name: Open deals
+    order:
+      - file.name
+      - note.company
+      - note.stage
+      - note.value
+      - note.close
+      - note.next
