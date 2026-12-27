@@ -2,12 +2,12 @@
 // It can read and write files of the workspace and of the database, and use the MCP tools that are allowed in Tools. It has no shell.
 import fs from 'node:fs'; import path from 'node:path';
 import { connect, listTools } from './mcp.mjs';
-let raw = ''; for await (const c of process.stdin) raw += c;
+let raw = ''; process.stdin.setEncoding('utf8'); for await (const c of process.stdin) raw += c;
 const job = JSON.parse(raw), say = t => process.stdout.write(t + '\n');
 const real = p => { let q = path.resolve(p), rest = []; while (!fs.existsSync(q)) { rest.unshift(path.basename(q)); q = path.dirname(q); } return path.join(fs.realpathSync(q), ...rest); };
 const RW = [job.workspace, job.db].map(real), RO = [path.join(job.data, 'blobs'), path.join(job.project, 'prompts')].map(real);
 const inside = (p, l) => l.some(r => p === r || p.startsWith(r + path.sep));
-function at(p, write) { const f = real(path.resolve(job.workspace, String(p || '.'))); if (!inside(f, write ? RW : RW.concat(RO))) throw new Error('This path is outside the folders of this run.'); if (/(^|[\\/])(\.git|\.env[^\\/]*|\.claude|\.obsidian)([\\/]|$)/.test(path.relative(RW.find(r => inside(f, [r])) || '/', f))) throw new Error('This path is protected.'); return f; }
+function at(p, write) { const f = real(path.resolve(job.workspace, String(p || '.'))); if (!inside(f, write ? RW : RW.concat(RO))) throw new Error('This path is outside the folders of this run.'); if (/(^|[\\/])(\.git|\.env[^\\/]*|\.claude|\.obsidian)([\\/]|$)/i.test(path.relative(RW.find(r => inside(f, [r])) || '/', f))) throw new Error('This path is protected.'); return f; }
 const walk = function* (d, depth = 12) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name.startsWith('.') || e.name === 'node_modules') continue; const f = path.join(d, e.name); if (e.isDirectory()) { if (depth) yield* walk(f, depth - 1); } else if (e.isFile()) yield f; } };
 const S = (props, need) => ({ type: 'object', properties: props, required: need }), str = d => ({ type: 'string', description: d });
 const local = {

@@ -31,7 +31,7 @@ export function loadConfig() {
 let config = loadConfig(), PORT = 4774;
 // The sample data has its own folder. In this mode no agent starts and nothing is sent.
 const dbDir = () => path.join(DATA, config.sample ? 'sample' : 'db'), workspace = () => path.resolve(HOME, home(config.workspace));
-const settings = makeSettings({ configFile: CONFIG, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.resolve(HOME, config.agent.mcpConfig || 'mcp.json'), runs: () => config.runs, checkWorkspace, startSample, promptOf: r => promptFile(r), callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
+const settings = makeSettings({ configFile: CONFIG, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.resolve(HOME, config.agent.mcpConfig || 'mcp.json'), runs: () => config.runs, checkWorkspace, startSample, promptOf: r => promptFile(r), nextRun: c => nextRun(c), callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
 function claudeCode() { const command = findCommand(config.agent.command); return /^claude(\.\w+)?$/.test(path.basename(command)) ? { command, cwd: fs.existsSync(workspace()) ? workspace() : HOME } : null; }
 const promptFile = r => { const own = path.resolve(HOME, r.prompt); return fs.existsSync(own) ? own : path.resolve(ROOT, r.prompt); };
 // The workspace is the folder where agents read and write. A new or empty folder gets a copy of vault/. A folder with files stays as it is.
@@ -43,7 +43,9 @@ function checkWorkspace(p) {
 }
 function startSample() { const d = path.join(DATA, 'sample'); fs.rmSync(d, { recursive: true, force: true }); state.sample = {}; for (const [k, v] of Object.entries(sampleDocs())) { const f = path.join(d, k + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); } }
 const sender = makeSender({ claude: claudeCode, logFile: path.join(DATA, 'sent.json') });
-process.on('exit', () => { sender.close(); for (const c of running.values()) c?.kill?.(); });
+if (!process.versions.electron) for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(0)); // the handler below then stops the agents
+try { for (const n of fs.readdirSync(os.tmpdir())) if (/^foki-local-\w+(\.rules)?\.json$/.test(n)) { const f = path.join(os.tmpdir(), n); if (Date.now() - fs.statSync(f).mtimeMs > 864e5) fs.unlinkSync(f); } } catch { } // left by a crash
+process.on('exit', () => { sender.close(); for (const c of running.values()) c?.kill?.(); for (const f of [...temps]) f(); });
 const state = readJson(STATE, { runs: {} }), lastRuns = () => config.sample ? (state.sample ??= {}) : state.runs;
 const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 1));
 
@@ -83,9 +85,12 @@ const fill = (t, v) => String(t).replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] :
 function nextRun(cron, from = new Date()) {
   if (!cron) return null; const f = cron.trim().split(/\s+/); if (f.length !== 5) return null;
   const ok = (spec, v, lo, hi) => spec.split(',').some(p => { const [r, st] = p.split('/'), step = +st || 1; let a = lo, b = hi; if (r !== '*') { const [x, y] = r.split('-'); a = +x; b = y === undefined ? (st ? hi : +x) : +y; } return v >= a && v <= b && (v - a) % step === 0; });
-  const d = new Date(from); d.setSeconds(0, 0); d.setMinutes(d.getMinutes() + 1);
-  for (let i = 0; i < 60 * 24 * 370; i++, d.setMinutes(d.getMinutes() + 1))
-    if (ok(f[0], d.getMinutes(), 0, 59) && ok(f[1], d.getHours(), 0, 23) && ok(f[2], d.getDate(), 1, 31) && ok(f[3], d.getMonth() + 1, 1, 12) && ok(f[4].replace(/7/g, '0'), d.getDay(), 0, 6)) return d;
+  const hit = (d, h, m) => ok(f[0], m, 0, 59) && ok(f[1], h, 0, 23) && ok(f[2], d.getDate(), 1, 31) && ok(f[3], d.getMonth() + 1, 1, 12) && (ok(f[4], d.getDay(), 0, 7) || d.getDay() === 0 && ok(f[4], 7, 0, 7));
+  // Real minutes, because one hour comes twice in autumn. An hour that is missing in spring runs directly after it.
+  const s0 = new Date(+from); let last = s0.getHours() * 60 + s0.getMinutes(); for (let i = 0, t = Math.floor(+from / 6e4) * 6e4 + 6e4; i < 60 * 24 * 370; i++, t += 6e4) {
+    const d = new Date(t), now = d.getHours() * 60 + d.getMinutes(); if (hit(d, d.getHours(), d.getMinutes())) return d;
+    if (now > last + 1) for (let q = last + 1; q < now; q++) if (hit(d, Math.floor(q / 60), q % 60)) return d; last = now;
+  }
   return null;
 }
 // A window or a terminal can have a short PATH. Then look in the usual install folders.
@@ -100,16 +105,19 @@ async function fire(id, text, by) {
   if (running.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' });
   if (config.sample) return sampleRun(id, text);
   let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
-  running.set(id, null); const m = settings.resolve(run.model || config.agent.model); let mcp; try { mcp = await settings.forRun(); } catch (e) { running.delete(id); throw e; }
+  running.set(id, null); try { return await begin(run, prompt, text, by); } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
+}
+async function begin(run, prompt, text, by) {
+  const id = run.id, m = settings.resolve(run.model || config.agent.model), mcp = await settings.forRun();
   const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = path.join(LOGS, new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
-  const mcpFile = path.join(os.tmpdir(), 'foki-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } };
-  const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: DATA, workspace: checkWorkspace(config.workspace), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
+  const mcpFile = path.join(os.tmpdir(), 'foki-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { temps.delete(clean); for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } };
+  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: DATA, workspace: checkWorkspace(config.workspace), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
   vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|today|now)\}/g, (x, k) => vars[k]);
   const cwd = vars.workspace, api = m.format !== 'claude'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}) };
   if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }
-  else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); if (ok.length) args.push('--allowedTools', ok.join(',')); if (!args.includes('--settings')) { writePrivate(denyFile, JSON.stringify({ permissions: { deny: await settings.denied().catch(() => []) } })); args.push('--settings', denyFile); } }
+  else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); const long = WIN && ok.join().length > 8000; if (ok.length && !long) args.push('--allowedTools', ok.join(',')); if (!args.includes('--settings')) { writePrivate(denyFile, JSON.stringify({ permissions: { ...(long ? { allow: ok } : {}), deny: await settings.denied().catch(() => []) } })); args.push('--settings', denyFile); } }
   const out = fs.openSync(log, 'a'); fs.writeSync(out, `# ${run.name} (${id}), started by ${by}\n# model ${m.name}\n# ${command} ${args.map(a => a.length > 80 ? JSON.stringify(a.slice(0, 80) + '...') : JSON.stringify(a)).join(' ')}\n# cwd ${cwd}\n\n`);
-  const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log } }; saveState();
+  const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log, refs: [...new Set(String(text || '').match(/\bitems\/[\w-]+/g) || [])] } }; saveState();
   let child;
   try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = launch(command, args, { cwd, env: { ...env, FOKI_DATA: DATA }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
   catch (e) { clean(); finish(id, session, 'FAILED'); throw Object.assign(new Error('The agent did not start: ' + e.message), { code: 'spawn_failed' }); }
@@ -119,14 +127,16 @@ async function fire(id, text, by) {
   child.on('exit', code => { clean(); fs.writeSync(out, `\n# exit ${code}\n`); fs.closeSync(out); finish(id, session, child.stopped ? 'STOPPED' : code === 0 ? 'SUCCEEDED' : 'FAILED'); });
   return { session_id: session, status: 'RUNNING' };
 }
-const running = new Map();
+const running = new Map(), temps = new Set();
 // The person stops a run. The answer comes after the process ended, so the agent writes nothing after it.
 async function stop(id) {
   if (!running.has(id)) return { stopped: false }; const child = running.get(id); if (!child) throw Object.assign(new Error('this run is starting'), { code: 'starting' });
   child.stopped = true; const end = new Promise(r => { child.once('exit', r); child.once('error', r); }); child.kill('SIGTERM'); const t = setTimeout(() => child.kill('SIGKILL'), 4000); await end; clearTimeout(t); return { stopped: true };
 }
-function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); saveState(); } }
-for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING') { st.last_run.status = 'FAILED'; st.last_run.finished_at = new Date().toISOString(); } // the app was closed during a run
+function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); saveState(); if (status !== 'STOPPED') release(lr); } }
+// A card must not stay on "running" after its agent ended. The person then decides what happens next.
+function release(lr) { for (const ref of lr.refs || []) try { const k = ref.split('/')[1], d = readDoc('items', k); if (d?.status === 'running') writeDoc('items', k, { ...d, status: 'failed', filed: false, at: new Date().toISOString(), result: 'The agent ended before it finished this. Check what is done already, then let an agent try again.' }); } catch (e) { console.error('[release]', ref, e.message); } }
+for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING') { st.last_run.status = 'FAILED'; st.last_run.finished_at = new Date().toISOString(); release(st.last_run); } // the app was closed during a run
 // In the sample mode this takes the place of an agent: it only marks the cards.
 function sampleRun(id, text) {
   const session = 'sample-' + Date.now().toString(36), lr = { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '' }, docs = [...new Set(text.match(/\b(items|ideas|runs|meta)\/[\w-]+/g) || [])].map(x => x.split('/')); lastRuns()[id] = { last_run: lr }; let stopped = false;
@@ -140,8 +150,8 @@ async function scheduled(r) { // the run document takes the report, the same as 
   const key = 'r' + Date.now(), d = { task: r.id, by: 'schedule', why: '', at: new Date().toISOString(), items: [], status: 'started', session: '', finished: '', step: '', result: '' }; writeDoc('runs', key, d);
   try { const x = await fire(r.id, 'This is a scheduled run. The run document is runs/' + key + '. Do the full run.', 'schedule'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); } catch (e) { writeDoc('runs', key, { ...d, status: 'failed', finished: new Date().toISOString(), result: 'The run did not start: ' + e.message }); throw e; }
 }
-let lastTick = Date.now();
-setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (n && n <= now && !config.sample) scheduled(r).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
+let lastTick = Date.now(); const planned = {}; // the local minute of the last planned start, so that the double hour in autumn starts a run one time
+setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (!n || n > now || config.sample) continue; const at = n.toLocaleString('sv-SE'); if (planned[r.id] === at) continue; planned[r.id] = at; scheduled(r).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
 
 // ---------- tool calls from the app ----------
 async function callTool(server, tool, args) {

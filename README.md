@@ -70,6 +70,8 @@ The installers are not signed with a developer certificate yet. This is the reas
 
 **Goals from your vision.** An agent suggests objectives and key results that your tools can measure. You add, change or skip each one.
 
+**Each card names its key result.** A card shows the number that the work must move, for example "Moves ARR, 412,000 EUR of 1,000,000 EUR". After the work is done, the app compares the value at the start with the value now and asks you: "Did it help?"
+
 ![Goals that an agent suggests from the vision](docs/suggest.png)
 
 **Nothing waits without a next step.** For each open signature or answer you can open the document, let an agent write a reminder, or stop waiting.
