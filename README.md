@@ -12,7 +12,7 @@
 
 Foki is a desktop app for Mac, Windows and Linux. Agents read your tools and propose work as cards. You approve or reject each card. An agent then does the approved work and reports the result.
 
-The app runs on your computer, with your own model and your own MCP servers.
+The app runs on your computer, with your own model and your own MCP servers. Agents keep their notes in an Obsidian vault that you can open and change.
 
 ![The page Decide: one large card with a proposal, and the buttons Reject and Send the email](docs/decide.png)
 
@@ -22,6 +22,48 @@ The app runs on your computer, with your own model and your own MCP servers.
 2. **You decide.** Swipe right to approve and left to reject. You can also change the text or add context.
 3. **An agent does the work.** You see each run and its result.
 4. **It learns.** If you reject a card, you can say why. The agent reads this before it proposes again.
+
+## How it works with Obsidian
+
+Agents need a memory. In Foki, this memory is a folder with Markdown notes on your computer: an [Obsidian](https://obsidian.md) vault. You and the agents read and write the same notes.
+
+```mermaid
+flowchart LR
+  V[Your vault] -->|agents read it| C[Card]
+  C -->|you decide| W[An agent does the work]
+  W -->|new and updated notes| V
+  C -->|the reason for a no| V
+```
+
+**Set it up**
+
+1. **Choose the folder** at the first start. The default is `~/Foki`. A new or empty folder gets a copy of the starter vault in [`vault/`](vault).
+2. **Open it in Obsidian:** choose "Open folder as vault" and then your folder. Start with the note `HOME.md`. You need no plugin and no sign-in.
+3. **Write in `CLAUDE.md`** who you are and which rules apply. Agents read this file first.
+
+**What agents do with it**
+
+| When | What happens in the vault |
+|---|---|
+| Before an agent proposes or works | It reads `CLAUDE.md` and the notes that fit |
+| You reject a card and say why | An agent writes a rule with the date into `preferences.md` |
+| After a meeting with a record | The daily run writes a note in `meetings/` and updates the note in `companies/` |
+| Each day | The daily run saves a short brief in `briefs/` |
+| An agent does a task | It updates the note of the topic, or makes a new one from `templates/` |
+| Each week | The weekly review merges rules in `preferences.md` that say the same |
+
+You can change each note yourself in Obsidian. The next run reads your version. The daily run and the weekly review work only if you start them or turn on their schedule.
+
+**You already have a vault?** Choose its folder at the first start or in Settings, General, "Folder for agents". Foki copies nothing into a folder that has files. During a run, agents can add and change notes there, so make a backup first. To use the structure of the starter vault, copy the parts that you want from [`vault/`](vault).
+
+**Good to know**
+
+- Cards, deals, goals and numbers are not in the vault. They are in the database of the app.
+- Obsidian is optional. The notes are normal Markdown files.
+- The model that you choose gets the text of the notes that an agent reads.
+- The folder `examples/` has invented notes. Delete it when you do not need it.
+
+The [guide](docs/guide.md#the-vault) has more details.
 
 ## Quick start
 
@@ -117,19 +159,6 @@ Foki is also an MCP server. Open Settings, Tools, and press "Connect" at "Use Fo
 | Use the functions of your connected tools that you turned on | |
 
 You do not copy a key. "Disconnect all" stops the access of all apps at once. The file `logs/connected-apps.log` in the data folder shows each use. Claude on the web cannot reach Foki, because Foki runs only on your computer. The Linux app file cannot do this yet.
-
-## The vault
-
-Agents need a memory. Foki comes with an [Obsidian](https://obsidian.md) vault in the folder [`vault/`](vault). At the first start, the app copies it to the folder that you choose. The default is `~/Foki`.
-
-| Part | Content |
-|---|---|
-| `CLAUDE.md`, `autonomy.md`, `preferences.md` | Who you are, what agents can do, and what they learned from you |
-| `companies/`, `meetings/`, `decisions/`, `playbooks/` and more | One note for each topic. Agents read and update these notes. |
-| `templates/`, `views/` | The form of a new note, and tables of all notes of one kind |
-| `examples/` | A few invented notes. Delete this folder when you do not need it. |
-
-The notes are Markdown files, so the vault also works without Obsidian. Your notes stay in your own folder. Do not write them into the folder `vault/` of this repository. You can also use a vault that you already have: the app does not change the files in it at the start.
 
 ## Safety
 
