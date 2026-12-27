@@ -7,6 +7,7 @@
 - [Runs](#runs)
 - [Waiting](#waiting)
 - [The vault](#the-vault)
+- [Shortcuts](#shortcuts)
 - [Files](#files)
 
 ## First start
@@ -14,7 +15,7 @@
 The setup asks for 3 things:
 
 1. **Your name.**
-2. **A folder for agents.** The default is `~/Foki`. A new folder becomes an Obsidian vault with templates and examples. An agent works in this folder and keeps its notes there. An existing folder with notes also works.
+2. **A folder for agents.** The default is `~/Foki`. A new folder becomes an Obsidian vault. After you connect a tool, an agent fills it. An agent works in this folder and keeps its notes there. An existing folder with notes also works.
 3. **A model.**
 
 Then the page "Company" opens.
@@ -98,12 +99,33 @@ Activity, "Waiting" shows what waits for another person.
 
 The folder for agents is an Obsidian vault. To open it, choose "Open folder as vault" in Obsidian and then your folder, for example `~/Foki`. Start with the note `HOME.md`.
 
-- **Write first:** your role and your work in `CLAUDE.md`. Each agent reads this file.
+- **You write nothing first.** After you connect a tool, an agent fills the vault from it. One time on each workday, it adds what is new. This works while the app is open, and each run uses your model.
+- **The folder `foki/`:** the app writes company, goals, numbers, deals, decisions, waiting, team and tools there. It updates them after each change and uses no model for this. Write your own notes below the line at the end of a note. This text stays.
+- **`CLAUDE.md`:** the app fills the part between `foki:start` and `foki:end`. Write your own rules above or below it. Each agent reads this file.
+- **Turn it off:** Settings, General, "Vault" has one switch for the data of the app and one for the agent. To start the agent at once, use "Fill the vault" in Settings, Runs.
 - **Your own folders:** you can rename, add or delete folders. Then change the table in `CLAUDE.md`.
 - **Tables:** the files in `views/` need Obsidian 1.9 or newer. You need no plugin.
 - **Backup:** you can make the folder a private Git repository. An agent can then commit its changes. Do not make this repository public.
 
-**A folder from an older version:** the app does not change a folder with files. To get the new vault, copy the parts that you want from [`vault/`](../vault) into your folder. Keep your own `CLAUDE.md`, `autonomy.md` and `preferences.md`.
+**A folder from an older version:** the app adds only the folder `foki/` to a folder with files. If your `CLAUDE.md` still has the first sentence of the starter vault, the app fills it. To get the new vault, copy the parts that you want from [`vault/`](../vault) into your folder. Keep your own `CLAUDE.md`, `autonomy.md` and `preferences.md`.
+
+- **Another vault:** press "Change" in Settings, General, "Vault". The files in the old folder stay where they are.
+
+## Shortcuts
+
+Open Settings, General. Press the button of a shortcut and then press your keys. Escape goes back, Backspace turns the shortcut off, and "Reset" brings the default back.
+
+| Action | Default |
+|---|---|
+| Quick entry, from each app | Control, Option, Space (Control, Alt, Space on Windows) |
+| Search | Command K (Control K on Windows and Linux) |
+| Write what you need | N |
+| Approve, reject | Arrow right, arrow left |
+| Card before, next card | Arrow up, arrow down |
+| Next workday, who does it | L, G |
+| Open a page | No default. You can set one for each page |
+
+The quick entry needs two extra keys, because it works in each app. The other shortcuts work only in Foki, so one key is enough.
 
 ## Files
 

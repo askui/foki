@@ -42,6 +42,7 @@ function quickWindow() {
 }
 function quickShow() { const q = quickWindow(); if (q.isVisible()) return q.hide(); const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; q.setPosition(Math.round(a.x + (a.width - 620) / 2), Math.round(a.y + a.height * .22)); q.show(); q.focus(); }
 // The server runs in this process. Its settings page reads and changes the shortcut here.
+globalThis.fokiPick = async p => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Use this folder', ...(p && fs.existsSync(p) ? { defaultPath: p } : {}) }); return r.canceled ? '' : r.filePaths[0] || ''; };
 const quick = globalThis.fokiQuick = { key: '', on: false, set(k) { const was = this.key; if (was) globalShortcut.unregister(was); let ok = false; try { ok = !k || globalShortcut.register(k, quickShow); } catch { } if (!ok && was && was !== k) { this.on = globalShortcut.register(was, quickShow); return false; } this.key = k; this.on = ok && !!k; return ok; } };
 
 if (!app.requestSingleInstanceLock()) app.quit();

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
 import { HOME, env, writePrivate, launch } from './store.mjs';
 import { makeSender, SLACK } from './send.mjs';
-import { makeFinder } from './find.mjs';
+import { makeVault } from './vault.mjs'; import { makeFinder } from './find.mjs';
 import { makeServe } from './serve.mjs';
 import { sampleDocs, sampleResult } from './sample.mjs';
 
@@ -26,12 +26,12 @@ export function loadConfig() {
   const base = readJson(path.join(ROOT, 'config.default.json'), {});
   const own = readJson(CONFIG, {});
   if (!own.workspace) { const w = ['Foki', 'Naucrates', 'Steering'].find(n => fs.existsSync(path.join(os.homedir(), n))); if (w) base.workspace = '~/' + w; } // the defaults of the earlier names
-  return { ...base, ...own, agent: { ...(base.agent || {}), ...(own.agent || {}) }, runs: own.runs || base.runs || [], tools: { ...(base.tools || {}), ...(own.tools || {}) } };
+  return { ...base, ...own, agent: { ...(base.agent || {}), ...(own.agent || {}) }, runs: own.runs ? [...own.runs, ...(base.runs || []).filter(r => !own.runs.some(o => o.id === r.id))] : base.runs || [], tools: { ...(base.tools || {}), ...(own.tools || {}) } };
 }
 let config = loadConfig(), PORT = 4774;
 // The sample data has its own folder. In this mode no agent starts and nothing is sent.
 const dbDir = () => path.join(DATA, config.sample ? 'sample' : 'db'), workspace = () => path.resolve(HOME, home(config.workspace));
-const settings = makeSettings({ configFile: CONFIG, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.resolve(HOME, config.agent.mcpConfig || 'mcp.json'), runs: () => config.runs, checkWorkspace, startSample, promptOf: r => promptFile(r), nextRun: c => nextRun(c), callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
+const settings = makeSettings({ configFile: CONFIG, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.resolve(HOME, config.agent.mcpConfig || 'mcp.json'), runs: () => config.runs, checkWorkspace, startSample, promptOf: r => promptFile(r), nextRun: c => nextRun(c), callback: () => 'http://localhost:' + PORT + '/oauth/callback', folder: () => workspace(), claude: claudeCode });
 function claudeCode() { const command = findCommand(config.agent.command); return /^claude(\.\w+)?$/.test(path.basename(command)) ? { command, cwd: fs.existsSync(workspace()) ? workspace() : HOME } : null; }
 const promptFile = r => { const own = path.resolve(HOME, r.prompt); return fs.existsSync(own) ? own : path.resolve(ROOT, r.prompt); };
 // The workspace is the folder where agents read and write. A new or empty folder gets a copy of vault/. A folder with files stays as it is.
@@ -70,9 +70,24 @@ process.env.FOKI_INSIDE = '1'; // each program that the app starts inherits this
 const finder = makeFinder({ list: listCol, runName: id => config.runs.find(r => r.id === id)?.name || id });
 const serve = makeServe({ finder, readDoc, writeDoc, list: listCol, settings, sender, sample: () => !!config.sample, log: (by, what) => { try { fs.appendFileSync(path.join(LOGS, 'connected-apps.log'), new Date().toISOString() + ' ' + by.replace(/[^\w .()-]/g, '') + ': ' + what.replace(/[\r\n]/g, ' ') + '\n'); } catch { } } });
 
+// ---------- the vault: the app writes its own data into foki/, and an agent fills the other notes from the connected tools ----------
+const FILL = 'run-vault', vaultOn = () => !!config.ready && !config.sample && config.vaultSync !== false;
+const vault = makeVault({ dir: () => checkWorkspace(config.workspace), on: vaultOn, db: { list: listCol, doc: readDoc, get tools() { return settings.connected(); } } });
+const vs = () => (state.vault ??= {}), toolKeys = () => settings.connected().map(t => t.key), newTools = () => settings.connected().filter(t => !(vs().done || []).includes(t.key));
+// When the agent starts itself: some time after a new tool is there, and one time on each workday. A failed or stopped run does not start again before the next workday.
+let seenTools = '', seenAt = 0;
+export function fillDue(now = new Date()) {
+  if (!config.vaultAuto || !vaultOn() || running.has(FILL)) return false; const keys = toolKeys().sort().join(), v = vs(); if (!keys) return false;
+  if (keys !== seenTools) { seenTools = keys; seenAt = +now; return false; } if (now - seenAt < 9e4) return false; // the person can still connect the next tool
+  const su = readDoc('meta', 'setup'), card = su?.state === 'working' && su.task ? readDoc('items', su.task) : null; if (['approved', 'context', 'running'].includes(card?.status)) return false; // an agent learns the company now
+  if (newTools().length && v.tried !== keys) return true; return ![0, 6].includes(now.getDay()) && now.getHours() >= 6 && v.day !== now.toLocaleDateString('sv-SE');
+}
+function fillText() { const n = newTools(), v = vs(); v.tried = toolKeys().sort().join(); v.day = new Date().toLocaleDateString('sv-SE'); v.next = toolKeys(); saveState(); return '\n\n' + (n.length ? 'New tools. Do the first fill for them: ' + n.map(t => t.name).join(', ') + '.' : 'There is no new tool.') + (v.ok ? ' The last update of the vault was at ' + v.ok + '. Read only what is newer in the other tools.' : ''); }
+setInterval(() => { try { if (!fillDue()) return; const n = newTools(); scheduled(runById(FILL), n.length ? 'New: ' + n.map(t => t.name).join(', ') : 'Keeps your vault current').catch(e => console.error('[vault]', e.message)); } catch (e) { console.error('[vault]', e.message); } }, 30000).unref?.();
+
 // ---------- live updates (server-sent events) ----------
 const clients = new Set(); const pending = new Set(); let timer = null;
-function changed(col) { finder.changed(); pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
+function changed(col) { finder.changed(); vault.changed(); pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
 // The version of the page. An open window loads itself again when it changes.
 const pageV = () => { try { return ['index.html', 'shim.js'].map(f => Math.round(fs.statSync(path.join(ROOT, 'app', f)).mtimeMs)).join('-'); } catch { return ''; } };
 let vT; try { fs.watch(path.join(ROOT, 'app'), () => { clearTimeout(vT); vT = setTimeout(() => { for (const c of clients) c.write('data: ' + JSON.stringify({ v: pageV() }) + '\n\n'); }, 800); vT.unref?.(); }); } catch { }
@@ -105,7 +120,7 @@ async function fire(id, text, by) {
   if (running.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' });
   if (config.sample) return sampleRun(id, text);
   let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
-  running.set(id, null); try { return await begin(run, prompt, text, by); } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
+  running.set(id, null); try { if (id === FILL) text += fillText(); return await begin(run, prompt, text, by); } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
 }
 async function begin(run, prompt, text, by) {
   const id = run.id, m = settings.resolve(run.model || config.agent.model), mcp = await settings.forRun();
@@ -133,7 +148,7 @@ async function stop(id) {
   if (!running.has(id)) return { stopped: false }; const child = running.get(id); if (!child) throw Object.assign(new Error('this run is starting'), { code: 'starting' });
   child.stopped = true; const end = new Promise(r => { child.once('exit', r); child.once('error', r); }); child.kill('SIGTERM'); const t = setTimeout(() => child.kill('SIGKILL'), 4000); await end; clearTimeout(t); return { stopped: true };
 }
-function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); saveState(); if (status !== 'STOPPED') release(lr); } }
+function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); if (id === FILL && status === 'SUCCEEDED') Object.assign(vs(), { done: vs().next || [], ok: lr.fired_at }); saveState(); if (status !== 'STOPPED') release(lr); } }
 // A card must not stay on "running" after its agent ended. The person then decides what happens next.
 function release(lr) { for (const ref of lr.refs || []) try { const k = ref.split('/')[1], d = readDoc('items', k); if (d?.status === 'running') writeDoc('items', k, { ...d, status: 'failed', filed: false, at: new Date().toISOString(), result: 'The agent ended before it finished this. Check what is done already, then let an agent try again.' }); } catch (e) { console.error('[release]', ref, e.message); } }
 for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING') { st.last_run.status = 'FAILED'; st.last_run.finished_at = new Date().toISOString(); release(st.last_run); } // the app was closed during a run
@@ -146,8 +161,8 @@ function sampleRun(id, text) {
   return { session_id: session, status: 'RUNNING' };
 }
 const listRuns = () => config.runs.map(r => ({ id: r.id, name: r.name, cron_expression: r.cron || '', enabled: r.enabled !== false, next_run_at: r.enabled !== false && r.cron ? nextRun(r.cron)?.toISOString() || null : null, last_run: lastRuns()[r.id]?.last_run || null }));
-async function scheduled(r) { // the run document takes the report, the same as for a run that the person starts
-  const key = 'r' + Date.now(), d = { task: r.id, by: 'schedule', why: '', at: new Date().toISOString(), items: [], status: 'started', session: '', finished: '', step: '', result: '' }; writeDoc('runs', key, d);
+async function scheduled(r, why = '') { // the run document takes the report, the same as for a run that the person starts
+  const key = 'r' + Date.now(), d = { task: r.id, by: 'schedule', why, at: new Date().toISOString(), items: [], status: 'started', session: '', finished: '', step: '', result: '' }; writeDoc('runs', key, d);
   try { const x = await fire(r.id, 'This is a scheduled run. The run document is runs/' + key + '. Do the full run.', 'schedule'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); } catch (e) { writeDoc('runs', key, { ...d, status: 'failed', finished: new Date().toISOString(), result: 'The run did not start: ' + e.message }); throw e; }
 }
 let lastTick = Date.now(); const planned = {}; // the local minute of the last planned start, so that the double hour in autumn starts a run one time
@@ -212,18 +227,18 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       if (p.startsWith('/_blob/')) { const id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } const b = fs.readFileSync(path.join(BLOBS, id)), h = b.toString('latin1', 0, 8); type = h.startsWith('%PDF-') ? 'application/pdf' : h.startsWith('\x89PNG') ? 'image/png' : h.startsWith('\xff\xd8\xff') ? 'image/jpeg' : type.split(';')[0].trim().toLowerCase(); return send(res, 200, b, ...(SHOW.test(type) ? [type] : ['application/octet-stream', { 'content-disposition': 'attachment', 'content-security-policy': "sandbox; default-src 'none'" }])); }
       if (p === '/api/tool' && req.method === 'POST') { const { server: s, tool, args } = JSON.parse((await body(req)).toString('utf8')); if (s !== 'Runs' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can use a tool' }); try { return send(res, 200, await callTool(s, tool, args || {})); } catch (e) { return send(res, 200, { error: { code: e.code || 'unknown', message: e.message } }); } }
       if (p === '/api/tools') return send(res, 200, { servers: [{ server: 'Runs', tools: [{ name: 'fire_trigger' }, { name: 'stop_trigger' }, { name: 'list_triggers' }] }, ...[...new Set(Object.keys(config.tools).map(k => k.split('.')[0]))].map(s => ({ server: s, tools: [] }))] });
-      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'foki', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: workspace(), home: HOME, currency: config.currency || 'EUR', runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
+      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'foki', version: VERSION, ready: !!config.ready, sample: !!config.sample, claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: workspace(), home: HOME, keys: config.keys || {}, pick: !!globalThis.fokiPick, currency: config.currency || 'EUR', vault: { sync: config.vaultSync !== false, auto: !!config.vaultAuto, ...vault.state(), ok: state.vault?.ok || '' }, runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
       if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; return lr?.log && fs.existsSync(lr.log) ? send(res, 200, fs.readFileSync(lr.log), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
       if (p.startsWith('/api/settings')) { // only the app itself, never another local page
         if (foreign) return send(res, 403, { error: 'only the app can change settings' });
-        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; const out = await settings.handle(req.method, p.slice(13) || '/', b); if (req.method === 'POST') finder.changed(); return send(res, 200, out);
+        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; const out = await settings.handle(req.method, p.slice(13) || '/', b); if (req.method === 'POST') { finder.changed(); vault.changed(); } return send(res, 200, out);
       }
       if (p === '/oauth/callback') { let t = 'You are signed in', m = 'You can close this window.'; try { await settings.signedIn(u.searchParams); } catch (e) { t = 'The sign-in did not work'; m = e.message; } const esc = x => String(x).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); return send(res, 200, `<!DOCTYPE html><meta charset="utf-8"><title>${t}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 -apple-system,system-ui,sans-serif;display:grid;place-content:center;height:90vh;text-align:center}h1{font-size:22px;margin:0}</style><h1>${t}</h1><p>${esc(m)}</p>`, 'text/html; charset=utf-8'); }
       const f = path.join(ROOT, 'app', p === '/' ? 'index.html' : p); if (!f.startsWith(path.join(ROOT, 'app')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return send(res, 404, 'not found', 'text/plain');
       return send(res, 200, await fsp.readFile(f), TYPES[path.extname(f)] || 'application/octet-stream');
     } catch (e) { send(res, e.status || 500, { error: e.message }); }
   });
-  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; serve.port(PORT); console.log('Foki runs at http://localhost:' + server.address().port); r(server); }));
+  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; serve.port(PORT); vault.changed(); console.log('Foki runs at http://localhost:' + server.address().port); r(server); }));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await start(); if (process.argv.includes('--open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open', process.platform === 'win32' ? ['/c', 'start', 'http://localhost:' + s.address().port] : ['http://localhost:' + s.address().port], { stdio: 'ignore', detached: true }).on('error', () => { });

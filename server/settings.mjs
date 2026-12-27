@@ -58,7 +58,7 @@ export function claudeTools(command, cwd, ms = 45000) {
   });
 }
 
-export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, callback, claude = () => null, checkWorkspace, startSample, promptOf, nextRun = () => true }) {
+export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, callback, folder, claude = () => null, checkWorkspace, startSample, promptOf, nextRun = () => true }) {
   const own = () => { if (!fs.existsSync(configFile)) return {}; try { return JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { throw bad('config.json is not valid JSON. Correct the file first.'); } };
   const save = fn => { const c = own(); fn(c); writePrivate(configFile, JSON.stringify(c, null, 2) + '\n'); reload(); };
   const servers = () => readJson(mcpFile(), {}).mcpServers || {};
@@ -140,6 +140,11 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
   const routes = {
     // The shortcut of the quick entry. electron/main.cjs runs in the same process and sets globalThis.fokiQuick.
     'POST /quick': b => { const key = String(b.key || ''); if (key && !/^((Command|Control|Alt|Shift)\+){1,3}(Space|[A-Z0-9]|F\d{1,2})$/.test(key)) throw bad('This is not a shortcut.'); if (globalThis.fokiQuick && !globalThis.fokiQuick.set(key)) throw bad('Another program uses this shortcut. Choose another one.'); save(c => { c.quickKey = key; }); return { ok: true }; },
+    // Shortcuts inside the app. An empty text turns one off. A missing one has its default.
+    'POST /keys': b => { const k = {}; for (const [id, v] of Object.entries(b.keys || {})) { if (!/^[a-z-]{1,20}$/.test(id) || !/^$|^((Command|Control|Alt|Shift)\+){0,4}(Space|[A-Z0-9]|F\d{1,2}|Arrow(Left|Right|Up|Down))$/.test(v)) throw bad('This is not a shortcut.'); k[id] = v; } save(c => { c.keys = k; }); return { ok: true }; },
+    // The window to choose a folder. Only the Foki app has it: electron/main.cjs sets globalThis.fokiPick.
+    'POST /pick': async b => { if (!globalThis.fokiPick) throw bad('Only the Foki app can open this window.'); return { path: await globalThis.fokiPick(b.path ? path.resolve(String(b.path).replace(/^~(?=$|[\\/])/, () => os.homedir())) : folder()) }; },
+    'POST /vault/show': () => { const d = folder(); if (!fs.existsSync(d)) throw bad('This folder does not exist: ' + d); launch(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [d], { stdio: 'ignore' }).on('error', () => { }); return { ok: true }; },
     'POST /serve/on': async b => {
       if (!['code', 'desktop', 'other'].includes(b.app)) throw bad('This app is not known.'); if (process.env.APPIMAGE) throw bad('The Linux app file cannot do this yet. Start Foki from the source code.'); newKey(); const how = HOW();
       if (b.app === 'code') { await cli(['mcp', 'remove', '--scope', 'user', 'foki']).catch(() => { }); await cli(['mcp', 'add-json', '--scope', 'user', 'foki', JSON.stringify({ type: 'stdio', ...how })]); } if (b.app === 'desktop') { if (!fs.existsSync(deskDir)) throw bad('The Claude app was not found on this computer.'); desk(m => { m.foki = how; }); }
@@ -147,7 +152,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     },
     // The key goes first, so each app loses the access at once, also if its settings cannot change now.
     'POST /serve/off': async () => { const s = getConfig().serve || {}; writeSecrets(x => { delete x.serve; }); const left = []; if (s.code) await cli(['mcp', 'remove', '--scope', 'user', 'foki']).catch(() => left.push('Claude Code')); if (s.desktop && fs.existsSync(deskFile)) try { desk(m => { delete m.foki; }); } catch { left.push('Claude app'); } save(c => { delete c.serve; }); return { ok: true, left }; },
-    'POST /profile': b => { const p = {}; if (b.workspace !== undefined) { if (!String(b.workspace).trim()) throw bad('Write the folder.'); checkWorkspace(b.workspace); p.workspace = String(b.workspace).trim(); } if (b.currency !== undefined) { if (!/^[A-Z]{3}$/.test(b.currency)) throw bad('Write the currency with three letters, for example EUR.'); p.currency = b.currency; } if (b.ready) p.ready = true; save(c => { Object.assign(c, p); if (b.name !== undefined) c.me = { ...(c.me || {}), name: String(b.name).trim().slice(0, 40) }; }); return { ok: true }; },
+    'POST /profile': b => { const p = {}; if (b.workspace !== undefined) { if (!String(b.workspace).trim()) throw bad('Write the folder.'); checkWorkspace(b.workspace); p.workspace = String(b.workspace).trim(); } if (b.currency !== undefined) { if (!/^[A-Z]{3}$/.test(b.currency)) throw bad('Write the currency with three letters, for example EUR.'); p.currency = b.currency; } if (b.ready) p.ready = true; if (b.vaultAuto !== undefined) p.vaultAuto = !!b.vaultAuto; if (b.vaultSync !== undefined) p.vaultSync = !!b.vaultSync; save(c => { Object.assign(c, p); if (b.name !== undefined) c.me = { ...(c.me || {}), name: String(b.name).trim().slice(0, 40) }; }); return { ok: true }; },
     'POST /sample': b => { if (b.on) startSample(); save(c => { if (b.on) c.sample = true; else delete c.sample; }); return { ok: true }; },
     'POST /runs/schedule': b => { const cron = cronOk(b.cron); return changeRun(b.id, r => ({ ...r, cron, enabled: !!cron })); },
     'GET /runs/text': () => ({ texts: Object.fromEntries(runs().filter(r => /^own-/.test(r.id)).map(r => { try { return [r.id, fs.readFileSync(promptOf(r), 'utf8').replace(/^## Your task: .*\n+/, '').trim()]; } catch { return [r.id, '']; } })) }),
@@ -206,6 +211,8 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
 
   return {
     has: key => !!servers()[key], isOff,
+    // The tools that agents can read now, without a question to a server: only names, never an address or a key
+    connected: () => [...Object.keys(servers()), ...Object.keys(getConfig().allowedTools || {}).filter(isClaude)].filter(k => policy(k).length).map(k => ({ key: k, name: isClaude(k) ? account.servers.find(s => s.key === k)?.name?.replace(/^claude\.ai /, '') || k.slice(10).replace(/_/g, ' ') : k })),
     // For serve.mjs: only functions that the person allowed and that locked() does not hold
     mayUse: (key, tool) => (isClaude(key) || !!servers()[key]) && policy(key).includes(tool) && !locked(tool),
     async accountName(key) { if (account.state !== 'on') await checkClaude(); const x = account.servers.find(s => s.key === key); if (!x) throw bad('This tool is not in the Claude account.'); return x.name; },
