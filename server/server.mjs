@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
 import { HOME, env, writePrivate, launch } from './store.mjs';
 import { makeSender, SLACK } from './send.mjs';
+import { makeFinder } from './find.mjs';
+import { makeServe } from './serve.mjs';
 import { sampleDocs, sampleResult } from './sample.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,9 +63,14 @@ function writeDoc(col, id, data) {
   const tmp = f + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data, null, 1)); fs.renameSync(tmp, f); changed(col);
 }
 
+// ---------- search, and Foki as an MCP server for other apps ----------
+process.env.FOKI_INSIDE = '1'; // each program that the app starts inherits this. So a run of an agent does not get Foki as a tool of itself.
+const finder = makeFinder({ list: listCol, runName: id => config.runs.find(r => r.id === id)?.name || id });
+const serve = makeServe({ finder, readDoc, writeDoc, list: listCol, settings, sender, sample: () => !!config.sample, log: (by, what) => { try { fs.appendFileSync(path.join(LOGS, 'connected-apps.log'), new Date().toISOString() + ' ' + by.replace(/[^\w .()-]/g, '') + ': ' + what.replace(/[\r\n]/g, ' ') + '\n'); } catch { } } });
+
 // ---------- live updates (server-sent events) ----------
 const clients = new Set(); const pending = new Set(); let timer = null;
-function changed(col) { pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
+function changed(col) { finder.changed(); pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
 // The version of the page. An open window loads itself again when it changes.
 const pageV = () => { try { return ['index.html', 'shim.js'].map(f => Math.round(fs.statSync(path.join(ROOT, 'app', f)).mtimeMs)).join('-'); } catch { return ''; } };
 let vT; try { fs.watch(path.join(ROOT, 'app'), () => { clearTimeout(vT); vT = setTimeout(() => { for (const c of clients) c.write('data: ' + JSON.stringify({ v: pageV() }) + '\n\n'); }, 800); vT.unref?.(); }); } catch { }
@@ -123,7 +130,7 @@ for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING
 // In the sample mode this takes the place of an agent: it only marks the cards.
 function sampleRun(id, text) {
   const session = 'sample-' + Date.now().toString(36), lr = { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '' }, docs = [...new Set(text.match(/\b(items|ideas|runs|meta)\/[\w-]+/g) || [])].map(x => x.split('/')); lastRuns()[id] = { last_run: lr }; let stopped = false;
-  const each = (now) => { if (stopped || !config.sample) return; for (const [c, k] of docs) { const d = readDoc(c, k), n = d && sampleResult(c, d, now, () => readDoc('meta', 'deals')); if (n?.deals) writeDoc('meta', 'deals', n.deals); if (n?.doc) writeDoc(c, k, { ...d, ...n.doc }); if (n?.suggest) writeDoc('meta', 'suggest', { ...readDoc('meta', 'suggest'), ...n.suggest }); } };
+  const each = (now) => { if (stopped || !config.sample) return; for (const [c, k] of docs) { const d = readDoc(c, k), n = d && sampleResult(c, d, now, () => readDoc('meta', 'deals')); if (n?.deals) writeDoc('meta', 'deals', n.deals); if (n?.doc) writeDoc(c, k, { ...d, ...n.doc }); if (n?.setup) writeDoc('meta', 'setup', { ...readDoc('meta', 'setup'), ...n.setup }); if (n?.suggest) writeDoc('meta', 'suggest', { ...readDoc('meta', 'suggest'), ...n.suggest }); } };
   const t1 = setTimeout(() => each(false), 900), t2 = setTimeout(() => { each(true); running.delete(id); if (lr.status === 'RUNNING') { lr.status = 'SUCCEEDED'; lr.finished_at = new Date().toISOString(); } }, 4200);
   const end = []; running.set(id, { once: (e, f) => end.push(f), kill() { stopped = true; clearTimeout(t1); clearTimeout(t2); running.delete(id); lr.status = 'STOPPED'; lr.finished_at = new Date().toISOString(); for (const f of end) f(); } });
   return { session_id: session, status: 'RUNNING' };
@@ -176,6 +183,12 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       if (!reads && foreign) return send(res, 403, { error: 'only the app can change this' });
       if (!reads && p !== '/api/blob' && !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'send JSON' });
       if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); res.write('retry: 2000\n\ndata: ' + JSON.stringify({ v: pageV() }) + '\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
+      if (p === '/mcp') { // another app on this computer, with the key from bridge.mjs. A web page never gets in.
+        if (origin || req.headers['sec-fetch-site']) return send(res, 403, { error: 'not for web pages' }); if (!serve.okToken(req.headers.authorization)) return send(res, 401, { error: 'Connect the app in Foki, Settings, Tools.' }); if (req.method !== 'POST') return send(res, 405, { error: 'use POST' });
+        let by = ''; try { by = decodeURIComponent(req.headers['x-client'] || ''); } catch { } let m; try { m = JSON.parse((await body(req)).toString('utf8')); } catch { return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'This is not JSON.' } }); }
+        const r = m && typeof m === 'object' && !Array.isArray(m) ? await serve.answer(m, by.replace(/[^\w .()-]/g, '').slice(0, 40) || 'another app') : { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Send one message at a time.' } }; if (r) return send(res, 200, r); res.writeHead(202, FRAME); return res.end();
+      }
+      if (p === '/api/find') { if (foreign) return send(res, 403, { error: 'only the app can search' }); return send(res, 200, finder.find(u.searchParams.get('q') || '', { limit: Math.min(200, +u.searchParams.get('n') || 40) })); }
       if (p.startsWith('/api/db/')) {
         const [col, id] = p.slice(8).split('/');
         if (req.method === 'GET') return id ? send(res, 200, { exists: readDoc(col, id) !== undefined, data: readDoc(col, id) ?? null }) : send(res, 200, { docs: listCol(col) });
@@ -193,14 +206,14 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; return lr?.log && fs.existsSync(lr.log) ? send(res, 200, fs.readFileSync(lr.log), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
       if (p.startsWith('/api/settings')) { // only the app itself, never another local page
         if (foreign) return send(res, 403, { error: 'only the app can change settings' });
-        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; return send(res, 200, await settings.handle(req.method, p.slice(13) || '/', b));
+        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; const out = await settings.handle(req.method, p.slice(13) || '/', b); if (req.method === 'POST') finder.changed(); return send(res, 200, out);
       }
       if (p === '/oauth/callback') { let t = 'You are signed in', m = 'You can close this window.'; try { await settings.signedIn(u.searchParams); } catch (e) { t = 'The sign-in did not work'; m = e.message; } const esc = x => String(x).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); return send(res, 200, `<!DOCTYPE html><meta charset="utf-8"><title>${t}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 -apple-system,system-ui,sans-serif;display:grid;place-content:center;height:90vh;text-align:center}h1{font-size:22px;margin:0}</style><h1>${t}</h1><p>${esc(m)}</p>`, 'text/html; charset=utf-8'); }
       const f = path.join(ROOT, 'app', p === '/' ? 'index.html' : p); if (!f.startsWith(path.join(ROOT, 'app')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return send(res, 404, 'not found', 'text/plain');
       return send(res, 200, await fsp.readFile(f), TYPES[path.extname(f)] || 'application/octet-stream');
     } catch (e) { send(res, e.status || 500, { error: e.message }); }
   });
-  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; console.log('Foki runs at http://localhost:' + server.address().port); r(server); }));
+  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; serve.port(PORT); console.log('Foki runs at http://localhost:' + server.address().port); r(server); }));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await start(); if (process.argv.includes('--open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open', process.platform === 'win32' ? ['/c', 'start', 'http://localhost:' + s.address().port] : ['http://localhost:' + s.address().port], { stdio: 'ignore', detached: true }).on('error', () => { });

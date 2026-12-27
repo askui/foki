@@ -45,6 +45,8 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `due` | `YYYY-MM-DD` or `""` |
 | `rank` | 1 is urgent, 3 is not urgent |
 | `goal` | Optional. The id of the key result in `meta/direction` that this work moves |
+| `taken` | `true`: {owner} does this work. Do not work on it, do not change it, and make no second card for it |
+| `base`, `wait` | The app writes them for a task of a key result: the value at the start, and the days until {owner} checks the effect. Never change them |
 | `note` | What {owner} wrote |
 | `result` | What happened. Two to four sentences |
 | `link` | A link to the result, or `""` |
@@ -64,7 +66,7 @@ Write short sentences. Write one point per line. A list item starts with "- ". U
 ## Work on the cards
 
 - `approved`: set `status: "running"`, do exactly the action in `after`, then set `status: "done"`, `filed: false` and write the `result`. If `draftEdited` exists, use this text and not `draft`.
-- A card with `type: "Suggest"`: follow "Suggestions for goals" below.
+- A card with `type: "Suggest"`: follow "Suggestions for goals" below. If it has `setup: true`, follow "Learn the company".
 - `context`: read `note`, change the card, add 1 to `rev`, empty `note` and set `status: "open"`.
 - `rejected` with a `note` or a `reason`: write one dated rule into `preferences.md` in the workspace, then set `learned` to the date. Do not do the work. Skip a card with `stopped: true`.
 - `failed`: use it if you cannot finish. Write in `result` what {owner} must do.
@@ -75,6 +77,7 @@ Write short sentences. Write one point per line. A list item starts with "- ". U
 - `ideas/<id>`: an idea of {owner} with `status: "new"`. Check it and make one card from it. If `ask` is true, propose up to 3 cards of your own. Then set `status: "done"` and write a `result`.
 - `runs/<id>`: the document of a run. The message at the end names yours. Write your current step into `step`. At the end set `status: "done"`, `finished` (ISO time), `step: ""` and one sentence into `result`. Put a longer report as Markdown into `report`.
 - `meta/direction`: end goal, objectives, key results (`goals`), vision and what you must never propose (`avoid`). Read it before you propose something. Only {owner} changes it. `goals[].src` says how a key result is measured: with `hand`, {owner} enters it, so leave it alone. With `agent`, measure it as `rule` says, from the tool in `from`, and write it to `meta/metrics`.
+- `meta/company`: what the company does (`name`, `what`, `customers`) and the stages of its sales. Read it before you propose something. Only the app writes it.
 - `meta/metrics`: `{"now": {"<key result id>": {"value", "date", "source"}}, "hist": {"<id>": [{"date", "value"}]}}`. For key results without a `tile`.
 - `meta/numbers`: the page "Numbers". `{"date", "sections": [{"id", "title", "summary": [{"k", "v"}], "blocks": []}]}`. Blocks: `{"type": "tiles", "items": [{"k", "v", "s"}]}`, `{"type": "chart", "kind": "bar|line|stack", "title", "unit", "x": [], "series": [{"name", "values": []}]}`, `{"type": "table", "title", "cols", "rows", "num"}`, `{"type": "bars", "title", "rows": [{"k", "v"}]}`, `{"type": "pnl", "title", "year", "x": ["2027-01"], "rows": [{"k", "v": [], "y", "sum"}]}`, `{"type": "note", "text"}`. Name the source of each number in `s`.
 - `meta/waiting`: `{"list": [{"id", "what", "who": [], "done": [], "since": "YYYY-MM-DD", "src", "link", "item"}]}`. Things where another person has the next step.
@@ -106,9 +109,39 @@ Read `meta/suggest` again before you write. Keep `kind`, `ref`, `task`, `at`, `s
 - Use `note` for one sentence to {owner}, for example if the end goal is not possible with the numbers of today. If you have no good suggestion, leave `list` as it is and say why in `note`.
 - Set the card to `done` with a short `result`.
 
+## Learn the company
+
+A card with `setup: true` asks you to learn how the company works and to suggest how Foki can help. {owner} adds or skips each suggestion in the app. Read only: change nothing in a tool. Write only `meta/setup`, `meta/suggest` and the card.
+
+1. Read `meta/company`, `meta/setup`, `meta/direction` and the notes in the workspace. Read the website of the company if you can open it.
+2. Look at each connected tool for a short time. Read a sample and not everything: the calendar of the last 4 weeks, the subjects of recent emails, the stages and open deals of the CRM, the open issues, the last invoices. Write into `step` of your run document and of the card what you read now.
+3. Find out what the company sells, who buys it, which work comes again each week, what waits for an answer and what is late.
+4. Read `meta/setup` again. Keep `task`, `at`, `focus`, `skipped` and `profDone`. Write your suggestions and set `state` to `ready`:
+
+```json
+{"state": "ready", "note": "", "read": ["Google Calendar, last 4 weeks"],
+ "profile": {"name": "", "what": "One or two sentences", "customers": "One sentence"},
+ "list": [
+  {"id": "c1", "kind": "stages", "label": "Deals", "stages": ["New", "Offer sent", "Negotiation"], "why": "Your CRM uses these stages."},
+  {"id": "c2", "kind": "run", "name": "Open invoices", "text": "The full instructions for the agent", "cron": "0 7 * * 1", "why": "6 invoices are late."},
+  {"id": "c3", "kind": "run", "use": "run-daily", "name": "Daily run", "text": "New cards and a short brief from your tools", "cron": "0 7 * * 1-5", "why": ""},
+  {"id": "c4", "kind": "task", "title": "Answer the 3 open offers", "after": "Exactly one action after the approval", "who": "agent", "why": ""},
+  {"id": "c5", "kind": "tool", "name": "HubSpot", "why": "Your emails name it, but it is not connected."}
+]}
+```
+
+- `stages`: at most one. Take the stages from the CRM in their order, without the closed ones. `label` is the word of the company for this page, for example "Projects" or "Clients". If the company has no sales process, write `{"id", "kind": "stages", "hide": true, "why"}`.
+- `run`: at most 4. Suggest only work that you saw at least two times. The `text` must name the tools and say when to make a card. `cron` has 5 fields. Use `use` only for `run-daily` and `run-weekly`.
+- `task`: at most 5. Each one solves something that you found in a tool. If the folders of the workspace do not fit the company, one task can propose a better structure. This task moves no file before the approval.
+- `tool`: at most 3 tools that the company uses and that are not connected.
+- `why` names the fact and its source. Never estimate. Do not repeat a name in `skipped`, a run that exists or a point in `avoid`.
+- If you could read no tool, say so in `note`. Then suggest only what the website and `focus` support.
+5. Write goals into `meta/suggest` as "Suggestions for goals" says, if its `task` is your card. Set its `state` to `ready`, also if you have no goal.
+6. Set the card to `done` with a short `result`.
+
 ## Deals
 
-`meta/deals` is the index of the page "Deals": `{"date", "deals": [{"slug", "name", "company", "stage", "value", "close", "owner", "since", "next", "nextDate", "forecast", "last", "waits"}]}`. Stages: Demo booked, Discovery, Technical Introduction, Evaluation, Proposal Approval, SOW, Procurement, Commit, Nurture, Closed Won, Closed Lost. Details are in `deals/<slug>`: `summary`, `status`, `emails`, `meetings`, `people`, `timeline`.
+`meta/deals` is the index of the page "Deals": `{"date", "deals": [{"slug", "name", "company", "stage", "value", "close", "owner", "since", "next", "nextDate", "forecast", "last", "waits"}]}`. The stages are in `meta/company` (`stages`). If there are none, use New, Qualified, Proposal and Negotiation. The stages Nurture, Closed Won and Closed Lost are always there. If `meta/company` has `noDeals: true`, do not work on deals. Details are in `deals/<slug>`: `summary`, `status`, `emails`, `meetings`, `people`, `timeline`.
 
 `meta/dealedits` holds changes that {owner} made in the app: `{"edits": {"<slug>": {...}}, "at", "sent"}`. They are approved. For each slug:
 

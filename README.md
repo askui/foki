@@ -57,10 +57,16 @@ The installers are not signed with a developer certificate yet. This is the reas
 |---|---|
 | **Decide** | All proposals, one card at a time |
 | **List** | Your to-dos and the results of agents. Write what you need, and an agent does it. |
-| **Deals** | A small sales board. An agent can keep it equal with your CRM. |
+| **Deals** | A small sales board. An agent can keep it equal with your CRM. You choose its name and its stages, or you hide it. |
 | **Numbers** | Your numbers with small charts, a profit and loss table, and your OKRs |
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
-| **Settings** | Runs, models, tools and your direction |
+| **Settings** | Your company, runs, models, tools and your direction |
+
+**Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser. You can change it in Settings, Tools.
+
+**One question for each card: who does it?** An agent, you or a person. You can change it at each time, and you can ask a person for an opinion before you decide.
+
+**A setup for your company.** Connect your tools and press "Learn my company". An agent reads your calendar, emails, CRM or invoices and changes nothing there. Then it suggests the stages of your sales, goals, regular runs and first tasks. It also names tools that are missing. You add, change or skip each suggestion. You can start again at each time in Settings, Company.
 
 **Goals from your vision.** An agent suggests objectives and key results that your tools can measure. You add, change or skip each one.
 
@@ -95,6 +101,20 @@ You connect tools in Settings, "Tools". The page shows more than 30 known tools,
 You choose for each tool what agents can do. "Disconnect" and "Delete" are on the page of each tool.
 
 ![Connected tools and tools to explore](docs/tools.png)
+
+## Foki in Claude and other apps
+
+Foki is also an MCP server. Open Settings, Tools, and press "Connect" at "Use Foki in Claude". Choose Claude Code, the Claude app, or another app with MCP, for example Cursor or Codex. Foki must be open on the same computer.
+
+| The other app can | It cannot |
+|---|---|
+| Search everything, also by day ("tasks yesterday") | Approve or reject a card |
+| Read cards, deals, key results and numbers | See an entry that is marked as private |
+| Add a task to your list | Send, sign or pay |
+| Propose work. The card waits for your decision | Use a function that you did not turn on |
+| Use the functions of your connected tools that you turned on | |
+
+You do not copy a key. "Disconnect all" stops the access of all apps at once. The file `logs/connected-apps.log` in the data folder shows each use. Claude on the web cannot reach Foki, because Foki runs only on your computer. The Linux app file cannot do this yet.
 
 ## The vault
 
