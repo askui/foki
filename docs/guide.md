@@ -68,6 +68,10 @@ Each key result shows its progress. If a number is missing, press "Measure it" a
 3. Let an agent measure it. You choose the tool and say what counts.
 4. Enter the number yourself. The page asks for a new number after 7 days.
 
+If a smaller number is better, choose "A lower number" in the form of the target.
+
+Agents name a key result on each new card, or they say that the work moves none. Press "Change" on the card if another number is right. Finished work without a number is at the end of the page. There, "Let an agent link them" does it for all. 2 weeks after a task is done, the app shows the value at the start and now, and you say if it helped.
+
 ![The OKRs with the progress of each key result](okr.png)
 
 ## Runs

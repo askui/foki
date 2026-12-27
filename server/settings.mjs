@@ -13,7 +13,17 @@ const v1 = u => strip(u).replace(/\/v1$/, '') + '/v1';
 function checkUrl(u) { let x; try { x = new URL(u); } catch { throw bad('Write a full address, for example https://api.example.com/v1.'); } const local = /^(localhost|127\.0\.0\.1|\[::1\]|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|.*\.local)$/.test(x.hostname); if (x.protocol !== 'https:' && !(x.protocol === 'http:' && local)) throw bad('Use an https address. Only a server in your own network can use http.'); if (x.username || x.password) throw bad('Do not write a password into the address.'); return strip(u); }
 
 // The main rule: an agent never sends a message, never signs and never moves money. Tools with such a name stay off. Drafts are fine.
-export const locked = n => { const w = String(n).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean); return OPEN_WRITE.has(w.join('_')) || [...OPEN_WRITE].some(x => x !== 'create_card' && w.join('_').endsWith('_' + x)) || !w.some(x => /^drafts?$/.test(x)) && SENDS.test(w.join('_')) || /^(execute|run|call|invoke|perform)(_[a-z]+)*_(actions?|write|tools?|request)$/.test(w.join('_')) && !w.includes('read') || /(^|_)(send|publish)(_[a-z]+)?_drafts?$/.test(w.join('_')) && !/_message_draft$/.test(w.join('_')) || !w.some(x => /^drafts?$/.test(x)) && w.some(x => /^(send|reply|respond|forward|pay|payment|payout|refund|transfer|sign|publish|purchase|approve|launch|activate|initiate|trigger|invite|schedule)$/.test(x)); };
+// A draft is only harmless if the function makes, changes or reads it. A name such as send_draft_email sends.
+const READS = /^(get|list|search|read|find|fetch|retrieve|query|count|describe|view)$/, MOVES = /^(send|sends|resend|pay|payment|payments|payout|payouts|refund|refunds|transfer|transfers|sign|publish|purchase|approve|launch|activate|initiate|trigger|invite|schedule|submit|post|tweet|broadcast|finali[sz]e)$/;
+const draftOnly = w => w.some(x => /^drafts?$/.test(x)) && (/_message_draft$/.test(w.join('_')) && !/^(execute|run|call|invoke|perform)_/.test(w.join('_')) || !w.some(x => MOVES.test(x)) && (!w.some(x => /^(reply|respond|forward)$/.test(x)) || w.some(x => /^(create|update|save|edit|delete|get|list)$/.test(x))));
+export const locked = n => {
+  const w = String(n).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean), j = w.join('_'), reads = w.some(x => READS.test(x));
+  if (OPEN_WRITE.has(j) || [...OPEN_WRITE].some(x => x !== 'create_card' && j.endsWith('_' + x))) return true;
+  if (/^(execute|run|call|invoke|perform)(_[a-z]+)*_(actions?|write|tools?|request)$/.test(j) && !w.includes('read')) return true;
+  if (draftOnly(w)) return false;
+  return SENDS.test(j) || w.some(x => /^(send|resend|reply|respond|forward|pay|payment|payout|refund|transfer|sign|publish|purchase|approve|launch|activate|initiate|trigger|invite|schedule)$/.test(x))
+    || !reads && (w.some(x => /^(payments|payouts|refunds|transfers|charge|charges|reinvite)$/.test(x)) || /(^|_)(complete|create|start|confirm|submit)(_[a-z]+)*_checkout(_|$)/.test(j) || /(^|_)(e?mail|message|sms|dm|notify|text)_(users?|contacts?|customers?|persons?|people|team|leads?|members?|clients?|everyone|all)$/.test(j));
+};
 // Names that say "post", "create" or "add" and still reach people or spend money.
 const SENDS = new RegExp(['(^|_)(post|create|submit|broadcast)(_[a-z]+)*_(messages?|tweets?|posts?|sms|e?mails?|dms?|replies)$', '(^|_)add(_[a-z]+)*_(messages?|tweets?|sms|replies)$', '(^|_)post_(to|in|on)(_|$)', '^tweet(_|$)', '(^|_)(place|submit|create)(_[a-z]+)*_orders?$', '(^|_)(buy|finalize)(_|$)', '(^|_)(create_checkout|checkout_(session|cart|order))', '^checkout$'].join('|'));
 // These tools can do each action of their service, also send or pay. Their name does not say so.
@@ -37,7 +47,7 @@ export function claudeTools(command, cwd, ms = 45000) {
     const c = launch(command, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] }), t0 = Date.now(); let buf = '', last = [], timer, over = false;
     const end = (f, v) => { if (over) return; over = true; clearTimeout(timer); clearTimeout(stop); c.kill(); f(v); }, ask = q => c.stdin.write(JSON.stringify({ type: 'control_request', request_id: String(Math.random()), request: { subtype: q } }) + '\n'), stop = setTimeout(() => last.length ? end(yes, last) : end(no, new Error('Claude did not answer in time.')), ms);
     c.stdin.on('error', () => { }); c.on('error', () => end(no, new Error('Claude Code was not found on this computer.'))); c.on('exit', () => end(no, new Error('Claude Code stopped. Sign in to Claude Code in a terminal first.')));
-    c.stdout.on('data', d => {
+    c.stdout.setEncoding('utf8'); c.stdout.on('data', d => {
       buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) {
         let m; try { m = JSON.parse(buf.slice(0, i)); } catch { } buf = buf.slice(i + 1); if (m?.type !== 'control_response') continue; const r = m.response || {}; if (r.subtype === 'error') return end(no, new Error('This version of Claude Code does not list its tools. Update it.'));
         if (Array.isArray(r.response?.mcpServers)) { last = r.response.mcpServers.filter(x => /^claude\.ai /.test(x.name)); if (last.length ? !last.some(x => x.status === 'pending') : Date.now() - t0 > 15000) return end(yes, last); }
@@ -48,12 +58,12 @@ export function claudeTools(command, cwd, ms = 45000) {
   });
 }
 
-export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, callback, claude = () => null, checkWorkspace, startSample, promptOf }) {
+export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, callback, claude = () => null, checkWorkspace, startSample, promptOf, nextRun = () => true }) {
   const own = () => { if (!fs.existsSync(configFile)) return {}; try { return JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { throw bad('config.json is not valid JSON. Correct the file first.'); } };
   const save = fn => { const c = own(); fn(c); writePrivate(configFile, JSON.stringify(c, null, 2) + '\n'); reload(); };
   const servers = () => readJson(mcpFile(), {}).mcpServers || {};
   const saveServers = fn => { const f = mcpFile(); let d = {}; if (fs.existsSync(f)) try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { throw bad('mcp.json is not valid JSON. Correct the file first.'); } d.mcpServers ??= {}; fn(d.mcpServers); writePrivate(f, JSON.stringify(d, null, 2) + '\n'); };
-  const status = new Map(), schemas = new Map(), clients = new Map(); // server key -> { state, tools, error } and open connection
+  const status = new Map(), schemas = new Map(), clients = new Map(), before = new Map(); // server key -> { state, tools, error } and open connection
   const drop = async key => { const c = clients.get(key); clients.delete(key); await c?.close?.().catch(() => { }); };
   const models = () => getConfig().models || [];
   const keyOf = id => readSecrets().models?.[id] || '';
@@ -111,11 +121,11 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     save(c => { c.allowedTools = { ...(c.allowedTools || {}), ...Object.fromEntries(add.map(([k, l]) => [k, l.filter(t => !t.locked).map(t => t.name)])) }; c.actDone = [...done, ...add.map(([k]) => k)]; });
   }
   // An address or a command can hold a key. The page gets only the parts that name the server.
-  const shown = d => { if (d.url) try { const u = new URL(d.url); return u.origin + u.pathname.split('/').map(x => x.length > 15 && /\d/.test(x) ? '***' : x).join('/').replace(/\/$/, ''); } catch { return ''; } const a = d.args || [], i = a.findIndex(x => !/^-/.test(x)), n = i >= 0 && a.slice(0, i).every(x => /^(-y|--yes|-m|run|exec)$/.test(x)) && !/=/.test(a[i]) ? a[i] : ''; return [path.basename(String(d.command)), n].filter(Boolean).join(' '); };
+  const shown = d => { if (d.url) try { const u = new URL(d.url); return u.origin + u.pathname.split('/').map(x => x.length > 15 && /\d/.test(x) ? '***' : x).join('/').replace(/\/$/, ''); } catch { return ''; } const a = d.args || [], i = a.findIndex(x => !/^-/.test(x)), n = i >= 0 && a.slice(0, i).every(x => /^(-y|--yes|-m|run|exec)$/.test(x)) && !/=/.test(a[i]) ? a[i] : ''; return [path.basename(String(d.command)), /^(npx|bunx|uvx|uv|pnpm|pipx|node|deno|bun|python[\d.]*|docker|podman)(\.\w+)?$/.test(path.basename(String(d.command))) ? n : ''].filter(Boolean).join(' '); };
   const mask = (k, d) => ({ key: k, kind: d.url ? 'url' : 'command', target: shown(d), secrets: Object.keys(d.url ? d.headers || {} : d.env || {}), ...(status.get(k) || { state: 'idle', tools: [] }), ...(isOff(k) ? { state: 'off', error: undefined } : {}), allowed: policy(k) });
 
   // ---------- the person, the runs and the sample data ----------
-  const cronOk = c => { if (c && !/^[\d*\/,-]+( [\d*\/,-]+){4}$/.test(c)) throw bad('This is not a correct time.'); return c || ''; };
+  const cronOk = c => { if (c && !/^[\d*\/,-]+( [\d*\/,-]+){4}$/.test(c)) throw bad('This is not a correct time.'); if (c && !nextRun(c)) throw bad('This time never comes. Check the day and the month.'); return c || ''; };
   const changeRun = (id, fn) => { const all = runs(); if (!all.some(r => r.id === id)) throw bad('This run is not known.'); save(c => { c.runs = (c.runs || all).map(r => r.id === id ? fn({ ...r }) : r); }); return { ok: true }; };
   const ownRun = id => { if (!/^own-[a-z0-9]+$/.test(id || '')) throw bad('This run belongs to the app.'); return path.join(HOME, 'prompts', id + '.md'); };
 
@@ -159,9 +169,11 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     'POST /model/remove': b => { save(c => { c.models = (c.models || []).filter(m => m.id !== b.id); if (c.agent?.model === b.id) c.agent.model = 'sonnet'; for (const r of c.runs || []) if (r.model === b.id) delete r.model; }); writeSecrets(s => { if (s.models) delete s.models[b.id]; }); return { ok: true }; },
     'POST /model/default': b => { known(b.model); save(c => { c.agent = { ...(c.agent || {}), model: b.model }; }); return { ok: true }; },
     'POST /model/run': b => { if (b.model) known(b.model); if (!runs().some(r => r.id === b.id)) throw bad('This run is not known.'); const all = runs(); save(c => { c.runs = (c.runs || all).map(r => { if (r.id !== b.id) return r; const n = { ...r }; if (b.model) n.model = b.model; else delete n.model; return n; }); }); return { ok: true }; },
+    // A new token did not work: the connection from before comes back.
+    'POST /mcp/restore': async b => { const o = before.get(b.key); if (!o) throw bad('There is no earlier connection.'); before.delete(b.key); await drop(b.key); status.delete(b.key); saveServers(s => { s[b.key] = o.d; }); writeSecrets(s => { s.oauth ??= {}; if (o.oauth) s.oauth[b.key] = o.oauth; else delete s.oauth[b.key]; }); return { ok: true }; },
     'POST /mcp/save': async b => {
       const add = {}; for (const [k0, d] of Object.entries(b.servers || {})) {
-        const k = k0.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (!k || k === '__proto__') throw bad('Give the server a name.'); if (isClaude(k)) throw bad('Choose another name. This one belongs to the Claude account.'); if (servers()[k]) throw bad('A server with the name "' + k + '" exists already.');
+        const k = k0.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (!k || k === '__proto__') throw bad('Give the server a name.'); if (isClaude(k)) throw bad('Choose another name. This one belongs to the Claude account.'); if (servers()[k]) { if (!b.replace) throw bad('A server with the name "' + k + '" exists already.'); before.set(k, { d: servers()[k], oauth: readSecrets().oauth?.[k] }); await drop(k); status.delete(k); }
         const map = o => Object.fromEntries(Object.entries(o || {}).map(([a, v]) => [a, String(v)]));
         if (d?.url) add[k] = { type: d.type === 'sse' || d.type === 'http' ? d.type : 'http', url: checkUrl(d.url), ...(Object.keys(d.headers || {}).length ? { headers: map(d.headers) } : {}) };
         else if (d?.command) add[k] = { command: String(d.command), args: (d.args || []).map(String), ...(Object.keys(d.env || {}).length ? { env: map(d.env) } : {}) };
@@ -218,9 +230,13 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
     // mcp.json for one run: with fresh sign-ins, and the list of allowed tools
     // What a Claude run can never use, also if the person allowed it in Claude Code itself: locked functions and disconnected tools.
     async denied() {
-      if (claude() && !getConfig().claudeLocked) await checkClaude(); const n = k => 'mcp__' + k.replace(/[^\w-]/g, '_'), c = getConfig(), l = { ...(c.claudeLocked || {}) };
+      if (claude() && !getConfig().claudeLocked) await checkClaude(); const n = k => 'mcp__' + k.replace(/[^\w-]/g, '_'), c = getConfig(), l = { ...(c.claudeLocked || {}) }, mine = Object.keys(servers()).filter(k => !isOff(k));
+      // After a start, the app does not know the functions of the own servers yet. It asks them, and it keeps the locked names for the next time.
+      await Promise.all(mine.filter(k => !status.get(k)?.tools?.length).map(k => Promise.race([open(k, false), new Promise(r => setTimeout(r, 12000).unref?.())]).catch(() => { })));
+      const own = {}, unknown = []; for (const k of mine) { const t = status.get(k)?.tools || []; if (t.length) own[k] = t.map(x => x.name).filter(locked); else if (c.serverLocked?.[k]) own[k] = c.serverLocked[k]; else unknown.push(k); }
+      if (JSON.stringify(own) !== JSON.stringify(c.serverLocked || {})) save(x => { x.serverLocked = own; }); Object.assign(l, own);
       for (const [k, t] of Object.entries(allTools())) l[k] = [...new Set([...(l[k] || []), ...t.map(x => x.name).filter(locked)])];
-      return ['mcp__foki', ...(c.toolsOff || []).map(n), ...Object.entries(l).filter(([k]) => !isOff(k)).flatMap(([k, t]) => t.map(x => n(k) + '__' + x))];
+      return ['mcp__foki', ...(c.toolsOff || []).concat(unknown).map(n), ...Object.entries(l).filter(([k]) => !isOff(k)).flatMap(([k, t]) => t.map(x => n(k) + '__' + x))];
     },
     async forRun() {
       const s = structuredClone(servers()); for (const k of Object.keys(s)) if (isOff(k)) delete s[k];

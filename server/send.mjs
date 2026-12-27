@@ -15,7 +15,7 @@ export function makeSender({ claude, logFile, idle = 120000, wait = 60000 }) {
     const end = () => { dead = true; if (live === me) live = null; clearTimeout(timer); for (const f of w.values()) f(null); w.clear(); };
     const me = { close: () => { end(); p.kill(); }, ask(request, ms = wait) { clearTimeout(timer); if (dead) return Promise.resolve(null); return new Promise(done => { const id = 'r' + (++n), t = setTimeout(() => { w.delete(id); done(null); }, ms); w.set(id, r => { clearTimeout(t); w.delete(id); if (!w.size) { clearTimeout(timer); timer = setTimeout(me.close, idle); timer.unref?.(); } done(r); }); p.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request }) + '\n'); }); } };
     p.stdin.on('error', () => { }); p.on('error', end); p.on('exit', end);
-    p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { let m; try { m = JSON.parse(buf.slice(0, i)); } catch { } buf = buf.slice(i + 1); if (m?.type === 'control_response') w.get(m.response?.request_id)?.(m.response); } });
+    p.stdout.setEncoding('utf8'); p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { let m; try { m = JSON.parse(buf.slice(0, i)); } catch { } buf = buf.slice(i + 1); if (m?.type === 'control_response') w.get(m.response?.request_id)?.(m.response); } });
     me.ready = me.ask({ subtype: 'initialize' }); return live = me;
   }
   // "not_connected" and "refused": nothing happened. "timeout": nobody knows, so the app must not send again.

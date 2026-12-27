@@ -44,7 +44,8 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `needsNote` | A question that {owner} must answer before the approval, or `""` |
 | `due` | `YYYY-MM-DD` or `""` |
 | `rank` | 1 is urgent, 3 is not urgent |
-| `goal` | Optional. The id of the key result in `meta/direction` that this work moves |
+| `goalProposed` | The id of the key result in `meta/direction` that this work moves, or `none`. Set it on each new card. If a task has no `goal` and no `goalProposed`, set it when you start the work. If you are not sure, use `none` |
+| `goal` | The key result that {owner} chose. Never change it |
 | `taken` | `true`: {owner} does this work. Do not work on it, do not change it, and make no second card for it |
 | `base`, `wait` | The app writes them for a task of a key result: the value at the start, and the days until {owner} checks the effect. Never change them |
 | `note` | What {owner} wrote |
@@ -157,7 +158,7 @@ If the workspace is a Git repository and you can use Git, commit your changes. D
 
 `meta/waiting` has the list of things that wait for another person. Each entry needs a `link` to the page where the user can act: the thread, the document or the message. For DocuSign it is `https://apps.docusign.com/send/documents/details/<full envelope id>`. Keep the `id` of an entry the same in each run. Never write `meta/waitoff`: the app keeps there what the user hides.
 
-A card with the field `wait` asks you for a reminder. `wait` is the `id` of an entry in `meta/waiting`.
+A card with `src: "waiting"` asks you for a reminder. Its field `wait` is the `id` of an entry in `meta/waiting`. On other cards, `wait` is a number of days and does not mean a reminder.
 
 1. Read the entry and open its `link` or its card (`item`). Check that it still waits. If it does not, set the card to `done` and say so in `result`.
 2. Find the email address and the language of the earlier messages. If you do not find the address, set the card to `failed` and say in `result` what is missing.

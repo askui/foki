@@ -3,7 +3,7 @@
 If the message at the end names a part, do only that part.
 
 1. **What is new:** read what is new since the last run in the connected tools, for example emails, calendar, messages, issues and CRM. Use only tools that are connected. If a tool is missing, skip it.
-2. **Cards:** make a card for each thing that {owner} must decide. Make at most 7 new cards. The best cards come first. Check `meta/direction` and `preferences.md` before you propose something.
+2. **Cards:** make a card for each thing that {owner} must decide. Make at most 7 new cards. The best cards come first. Read `meta/direction` and `preferences.md` first. Start from the vision and the key results: prefer work that moves a key result, and set `goalProposed` on each card.
 3. **Waiting:** update `meta/waiting`.
 4. **Deals:** if {owner} uses deals (`noDeals` in `meta/company` is not true), update `meta/deals` and `deals/<slug>` from the connected CRM, the emails and the calendar.
 5. **Numbers:** update `meta/numbers` and `meta/metrics` from the connected tools. Do not touch a number without a source.

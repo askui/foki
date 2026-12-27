@@ -5,8 +5,8 @@
 <p align="center"><b>One list where you approve the work of your AI agents.</b></p>
 
 <p align="center">
-  <a href="https://github.com/askui/naucrates/releases/latest"><img src="https://img.shields.io/github/v/release/askui/naucrates?label=release&color=1a1a1a" alt="Latest release"></a>
-  <a href="https://github.com/askui/naucrates/actions/workflows/test.yml"><img src="https://github.com/askui/naucrates/actions/workflows/test.yml/badge.svg?branch=main" alt="Test status"></a>
+  <a href="https://github.com/askui/foki/releases/latest"><img src="https://img.shields.io/github/v/release/askui/foki?label=release&color=1a1a1a" alt="Latest release"></a>
+  <a href="https://github.com/askui/foki/actions/workflows/test.yml"><img src="https://github.com/askui/foki/actions/workflows/test.yml/badge.svg?branch=main" alt="Test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1a1a1a" alt="MIT license"></a>
 </p>
 
@@ -28,8 +28,8 @@ The app runs on your computer, with your own model and your own MCP servers.
 You need [Node.js](https://nodejs.org) 20 or newer.
 
 ```sh
-git clone https://github.com/askui/naucrates.git
-cd naucrates
+git clone https://github.com/askui/foki.git
+cd foki
 npm install
 npm start
 ```
@@ -40,7 +40,7 @@ The app opens in your browser. Choose the sample data to look at it first. The s
 
 ## Installers
 
-Download the file for your system from the [latest release](https://github.com/askui/naucrates/releases/latest).
+Download the file for your system from the [latest release](https://github.com/askui/foki/releases/latest).
 
 | System | File | First start |
 |---|---|---|
@@ -62,13 +62,15 @@ The installers are not signed with a developer certificate yet. This is the reas
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
 | **Settings** | Your company, runs, models, tools and your direction |
 
-**Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser. You can change it in Settings, Tools.
+**Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser. You can change it in Settings, General.
 
 **One question for each card: who does it?** An agent, you or a person. You can change it at each time, and you can ask a person for an opinion before you decide.
 
 **A setup for your company.** Connect your tools and press "Learn my company". An agent reads your calendar, emails, CRM or invoices and changes nothing there. Then it suggests the stages of your sales, goals, regular runs and first tasks. It also names tools that are missing. You add, change or skip each suggestion. You can start again at each time in Settings, Company.
 
 **Goals from your vision.** An agent suggests objectives and key results that your tools can measure. You add, change or skip each one.
+
+**Each card names its key result.** A card shows the number that the work must move, for example "Moves ARR, 412,000 EUR of 1,000,000 EUR". After the work is done, the app compares the value at the start with the value now and asks you: "Did it help?"
 
 ![Goals that an agent suggests from the vision](docs/suggest.png)
 
