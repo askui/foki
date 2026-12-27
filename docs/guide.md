@@ -85,6 +85,8 @@ To change the instructions of a run of the app, copy its file from `prompts/` to
 
 Open a task and press a name. The app sends a Slack message in your name after 10 seconds. "Undo" stops it. "Change" opens the text, the date and the list of all people.
 
+"Add a person" finds a colleague in your Slack by name. Without a connection to Slack, you can write the member ID.
+
 "Later" on Decide moves a card to the next workday. The key L does the same. The key G opens the list of people.
 
 ## Waiting
@@ -125,7 +127,7 @@ Open Settings, General. Press the button of a shortcut and then press your keys.
 | Next workday, who does it | L, G |
 | Open a page | No default. You can set one for each page |
 
-The quick entry needs two extra keys, because it works in each app. The other shortcuts work only in Foki, so one key is enough.
+The quick entry needs two extra keys, because it works in each app. You can press the keys together or one after the other. The other shortcuts work only in Foki, so one key is enough.
 
 ## Files
 

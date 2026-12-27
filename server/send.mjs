@@ -4,7 +4,7 @@
 import { launch } from './store.mjs';
 import fs from 'node:fs'; import crypto from 'node:crypto'; 
 const err = (m, code) => Object.assign(new Error(m), { code });
-export const SLACK = new Set(['slack_send_message', 'slack_read_channel', 'slack_read_thread']);
+export const SLACK = new Set(['slack_send_message', 'slack_read_channel', 'slack_read_thread', 'slack_search_users']);
 const mail = s => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(s);
 
 export function makeSender({ claude, logFile, idle = 120000, wait = 60000 }) {
