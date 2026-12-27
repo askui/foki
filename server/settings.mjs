@@ -128,6 +128,8 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
   const newKey = () => { if (!readSecrets().serve?.token) writeSecrets(s => { s.serve = { token: crypto.randomBytes(32).toString('hex'), port: +new URL(callback()).port }; }); };
 
   const routes = {
+    // The shortcut of the quick entry. electron/main.cjs runs in the same process and sets globalThis.fokiQuick.
+    'POST /quick': b => { const key = String(b.key || ''); if (key && !/^((Command|Control|Alt|Shift)\+){1,3}(Space|[A-Z0-9]|F\d{1,2})$/.test(key)) throw bad('This is not a shortcut.'); if (globalThis.fokiQuick && !globalThis.fokiQuick.set(key)) throw bad('Another program uses this shortcut. Choose another one.'); save(c => { c.quickKey = key; }); return { ok: true }; },
     'POST /serve/on': async b => {
       if (!['code', 'desktop', 'other'].includes(b.app)) throw bad('This app is not known.'); if (process.env.APPIMAGE) throw bad('The Linux app file cannot do this yet. Start Foki from the source code.'); newKey(); const how = HOW();
       if (b.app === 'code') { await cli(['mcp', 'remove', '--scope', 'user', 'foki']).catch(() => { }); await cli(['mcp', 'add-json', '--scope', 'user', 'foki', JSON.stringify({ type: 'stdio', ...how })]); } if (b.app === 'desktop') { if (!fs.existsSync(deskDir)) throw bad('The Claude app was not found on this computer.'); desk(m => { m.foki = how; }); }
@@ -145,7 +147,7 @@ export function makeSettings({ configFile, getConfig, reload, mcpFile, runs, cal
       save(c => { const l = c.runs || all; c.runs = old ? l.map(r => r.id === id ? e : r) : [...l, e]; }); return { id };
     },
     'POST /runs/remove': b => { const f = ownRun(b.id), all = runs(); save(c => { c.runs = (c.runs || all).filter(r => r.id !== b.id); }); try { fs.unlinkSync(f); } catch { } return { ok: true }; },
-    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, serve: serving(), runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
+    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, serve: serving(), quick: { key: c.quickKey ?? 'Control+Alt+Space', on: globalThis.fokiQuick ? globalThis.fokiQuick.on : null }, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
     'POST /claude/check': async () => { await checkClaude(); actAll(); return { ok: account.state !== 'error', error: account.error }; },
     'POST /model/list': async b => { const { m, key } = draft(b), r = await api(m, key, '/models' + (m.format === 'anthropic' ? '?limit=100' : '')); return { models: (r.data || r.models || []).map(x => ({ id: String(x.id || x.name || ''), name: x.display_name || '' })).filter(x => x.id) }; },
     'POST /model/test': test,

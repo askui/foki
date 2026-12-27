@@ -45,6 +45,7 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `due` | `YYYY-MM-DD` or `""` |
 | `rank` | 1 is urgent, 3 is not urgent |
 | `goal` | Optional. The id of the key result in `meta/direction` that this work moves |
+| `taken` | `true`: {owner} does this work. Do not work on it, do not change it, and make no second card for it |
 | `base`, `wait` | The app writes them for a task of a key result: the value at the start, and the days until {owner} checks the effect. Never change them |
 | `note` | What {owner} wrote |
 | `result` | What happened. Two to four sentences |
