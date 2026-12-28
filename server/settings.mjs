@@ -70,6 +70,8 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
   const policy = key => isOff(key) ? [] : (getConfig().allowedTools?.[key] || []).filter(n => !locked(n));
 
   // ---------- tools of the Claude account ----------
+  // Is a CRM connected in this vault? The page "Deals" shows only then. A tool of the Claude account counts if agents can use it here.
+  const crm = () => [...Object.entries(servers()), ...Object.keys(getConfig().allowedTools || {}).filter(k => isClaude(k)).map(k => [k, null])].some(([k, d]) => !isOff(k) && (/^(zero|hubspot|salesforce|pipedrive|attio|close)([ _-]|$)|crm/i.test(k.replace(/^claude_ai_/, '')) || /(^|\.)(zero\.inc|hubspot\.com|salesforce\.com|pipedrive\.com|attio\.com|close\.com)$/i.test((() => { try { return new URL(d.url).hostname; } catch { return ''; } })())));
   const isClaude = k => /^claude_ai_/.test(k); let account = { state: 'idle', servers: [] }, asking = null;
   const checkClaude = () => asking ??= (async () => {
     const c = claude(); if (!c) { account = { state: 'none', servers: [] }; return; } account = { ...account, state: 'loading' };
@@ -169,7 +171,7 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
       save(c => { const l = c.runs || all; c.runs = old ? l.map(r => r.id === id ? e : r) : [...l, e]; }); vaults.started(id); reload(); return { id };
     },
     'POST /runs/remove': b => { const f = ownRun(b.id), all = runs(); save(c => { c.runs = (c.runs || all).filter(r => r.id !== b.id); }); try { fs.unlinkSync(f); } catch { } return { ok: true }; },
-    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, serve: serving(), quick: { key: c.quickKey ?? 'Control+Alt+Space', on: globalThis.fokiQuick ? globalThis.fokiQuick.on : null }, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
+    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, crm: crm(), serve: serving(), quick: { key: c.quickKey ?? 'Control+Alt+Space', on: globalThis.fokiQuick ? globalThis.fokiQuick.on : null }, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
     'POST /claude/check': async () => { await checkClaude(); actAll(); return { ok: account.state !== 'error', error: account.error }; },
     'POST /model/list': async b => { const { m, key } = draft(b), r = await api(m, key, '/models' + (m.format === 'anthropic' ? '?limit=100' : '')); return { models: (r.data || r.models || []).map(x => ({ id: String(x.id || x.name || ''), name: x.display_name || '' })).filter(x => x.id) }; },
     'POST /model/test': test,
@@ -230,6 +232,7 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
       await Promise.all(wait); const pick = (key, name, l) => { const ok = policy(key); return { key, name, tools: l.filter(t => ok.includes(t.name)).map(t => ({ name: t.name, description: t.description, readOnly: t.readOnly, inputSchema: schemas.get(key)?.[t.name] })) }; };
       return [...Object.keys(servers()).filter(k => !isOff(k)).map(k => pick(k, k, status.get(k)?.tools || [])), ...account.servers.filter(s => s.state === 'on' && !isOff(s.key)).map(s => pick(s.key, s.name, s.tools))].filter(s => s.tools.length);
     },
+    crm,
     handle(method, p, body) { const f = Object.hasOwn(routes, method + ' ' + p) && routes[method + ' ' + p]; if (!f) throw bad('not found', 404); return f(body || {}); },
     async signedIn(q) { // the browser comes back from the sign-in page of a server
       const st = q.get('state'), hit = st && Object.entries(readKeys().oauth || {}).find(([, o]) => o.state === st), def = hit && servers()[hit[0]];

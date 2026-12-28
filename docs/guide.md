@@ -116,6 +116,12 @@ A schedule belongs to a vault and to a computer. If the time or the text of a ru
 
 To change the instructions of a run of the app, copy its file from `prompts/` to `~/.foki/prompts/`. The app then uses your copy.
 
+## Numbers
+
+Press a number to see what is behind it: the change over time, the calculation, the source and the day of the value. A button opens the tool or the note that it comes from. "Ask an agent about it" writes the question into the field at the bottom.
+
+The tab "Team" shows the org chart and the quota of each person. Press a person to see the deals or meetings behind the quota. The quota is private: Foki keeps it in `.foki/db/meta/private.json`. Git ignores this file, and no note and no other app gets it.
+
 ## Give work to a person
 
 Open a task and press a name. The app sends a Slack message in your name after 10 seconds. "Undo" stops it. "Change" opens the text, the date and the list of all people.
@@ -139,7 +145,7 @@ A vault is a folder with notes. It holds all data of Foki, so there is no second
 - **Several vaults:** press the name of the vault at the top left to open another one or to create one. Settings, General, "Vaults" shows the list. "Take off the list" keeps all files.
 - **One vault at a time:** agents and schedules work only for the open vault. You cannot change the vault while an agent works.
 - **A moved folder:** if the folder is not there, Foki changes nothing and asks you to find it.
-- **Page "Deals":** it shows only in a vault that needs it. That is the case if the vault has deals or stages, or if you added the page. You add, rename or hide it in Settings, "Company". A connected CRM only offers the page.
+- **Page "Deals":** it shows only if a CRM is connected in this vault, for example HubSpot. Without one, your deals stay in the vault and the page is hidden. You rename or hide the page in Settings, "Company".
 - **Deals:** a note with `type: deal` in its properties shows on the page "Deals". The note is the source. `meta/deals` in the database only adds what the note does not have.
 - **You write nothing first.** After you connect a tool, an agent fills the vault from it. One time on each workday, it adds what is new. This works while the app is open, and each run uses your model.
 - **The folder `foki/`:** the app writes notes about company, goals, numbers, deals, decisions, waiting, team and tools there. A deal that has its own note gets no second one. It updates them after each change and uses no model for this. Write your own notes below the line at the end of a note. This text stays.
@@ -147,7 +153,7 @@ A vault is a folder with notes. It holds all data of Foki, so there is no second
 - **Turn it off:** Settings, General, "This vault" has one switch for these notes and one for the agent. To start the agent at once, use "Fill the vault" in Settings, Runs.
 - **Your own folders:** you can rename, add or delete folders. Then change the table in `CLAUDE.md`.
 - **Tables:** the files in `views/` need Obsidian 1.9 or newer. You need no plugin.
-- **Backup:** you can make the folder a private Git repository. An agent can then commit its changes. Logs and the state of the runs in `.foki/` are not part of it. Do not make this repository public.
+- **Backup:** you can make the folder a private Git repository. An agent can then commit its changes. Logs, the state of the runs and private numbers in `.foki/` are not part of it. Do not make this repository public.
 
 **A folder from an older version:** the app adds only the folder `foki/` to a folder with files. If your `CLAUDE.md` still has the first sentence of the starter vault, the app fills it. To get the new vault, copy the parts that you want from [`vault/`](../vault) into your folder. Keep your own `CLAUDE.md`, `autonomy.md` and `preferences.md`.
 

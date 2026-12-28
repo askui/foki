@@ -46,9 +46,11 @@ export function makeVaults({ root }) {
     const o = list().find(v => v.id !== id && real(v.path) !== r && (within(r, real(v.path)) || within(real(v.path), r))); if (o) throw bad('This folder and your vault "' + nameOf(o) + '" are in each other. Each vault needs its own folder, because agents can read all of it.'); return d;
   }
   const nameOf = v => String(soft(setFile(v)).name || '').trim() || path.basename(v.path);
+  // Git must never get the logs and the numbers about single people. An older vault gets the missing lines.
+  function ignore(d) { const g = path.join(d, '.foki', '.gitignore'); let t = ''; try { t = fs.readFileSync(g, 'utf8'); } catch { } const L = t.split(/\r?\n/).map(x => x.trim()), add = ['logs/', 'state.json', '*.tmp', 'db/meta/private.json'].filter(x => !L.includes(x)); if (add.length) fs.writeFileSync(g, (t && !t.endsWith('\n') ? t + '\n' : t) + add.join('\n') + '\n'); }
   // Makes the folder ready. A new or empty folder gets a copy of the starter vault. A folder with files gets only .foki/.
   function prepare(d) {
-    try { fs.mkdirSync(d, { recursive: true }); if (empty(d)) fs.cpSync(path.join(root, 'vault'), d, { recursive: true }); const f = path.join(d, '.foki'); for (const s of ['db', 'blobs', 'logs', 'prompts']) fs.mkdirSync(path.join(f, s), { recursive: true }); const g = path.join(f, '.gitignore'); if (!fs.existsSync(g)) fs.writeFileSync(g, 'logs/\nstate.json\n*.tmp\n'); }
+    try { fs.mkdirSync(d, { recursive: true }); if (empty(d)) fs.cpSync(path.join(root, 'vault'), d, { recursive: true }); const f = path.join(d, '.foki'); for (const s of ['db', 'blobs', 'logs', 'prompts']) fs.mkdirSync(path.join(f, s), { recursive: true }); ignore(d); }
     catch (e) { throw bad('The app cannot write in this folder: ' + e.message); }
   }
   function add(p) {
