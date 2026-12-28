@@ -240,6 +240,11 @@ say({ subtype: 'success', response: { content: 'ok https://mail.google.com/mail/
     ok('the phone deletes a task, but no card, and the file stays', r4.results[1].ok && !r4.results[2].ok && t2.status === 'rejected' && t2.stopped === true && t2.learned === 'stopped' && t2.note === 'Mine' && !r4.state.tasks.some(x => x.id === 'T-911'));
     const r5 = await go({ ...ch('00023', 'T-910', 'edit', { text: 'New day', when: '2027-01-02', due: '' }), at: t1.at }), t3 = await item('T-910'); ok('an old phone keeps priority and subtasks', r5.results[0].ok && t3.rank === 1 && t3.check.length === 2 && t3.eve === false);
     await go(ch('00013', 'A-900', 'approve')); await W(3600); const rd = (await j('/api/db/runs')).docs.find(d => d.data.by === 'phone'); ok('an agent on the computer starts after a decision on the phone', !!rd && rd.data.items.includes('items/A-900') && !!(await item('A-900')).sent);
+    await it('T-920', { after: 'T-920\nOne\nTwo' }); await it('T-921', { after: 'T-921', memo: 'x'.repeat(4000) + 'END' }); const notes = (await ask('/sync', {}, tk)).state;
+    ok('the phone gets the note without the title', notes.notes === true && notes.tasks.find(x => x.id === 'T-920').memo === 'One\nTwo');
+    await go(ch('00030', 'T-920', 'edit', { text: 'T-920', high: true })); const old = await item('T-920'); await go(ch('00031', 'T-920', 'edit', { text: 'T-920', memo: 'Three', at: old.at, rev: old.rev })); const now = await item('T-920');
+    ok('an old phone app keeps the note, a new one changes it', old.after === 'T-920\nOne\nTwo' && !old.memo && old.rank === 1 && now.memo === 'Three' && now.after === 'T-920');
+    await go(ch('00032', 'T-921', 'edit', { text: 'T-921', memo: 'short' })); ok('the end of a very long note stays', (await item('T-921')).memo === 'shortEND');
     const id = JSON.parse(fs.readFileSync(H, 'utf8')).devices[0].id; await P('/remove', { id }); ok('without a phone the door closes', await ask('/sync', {}, tk).then(() => false, () => true)); port = (await P('/pair')).port; const off = await P('/cancel'); ok('a code that nobody used closes the door', off.open === false && off.on === false && await ask('/sync', {}, tk).then(() => false, () => true));
     for (const x of ['A-900', 'A-901', 'A-902', 'A-903', 'A-904', 'A-905', 'T-900', 'T-901', t?.id]) if (x) await put('/api/db/items/' + x, 'DELETE');
   }

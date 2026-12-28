@@ -35,7 +35,7 @@ struct Goal: Codable, Hashable, Identifiable {
     var share: Int? { let l = results.compactMap(\.share).map { min($0, 100) }; return l.isEmpty ? nil : l.reduce(0, +) / l.count }
 }
 struct Vault: Codable, Hashable { var id, name: String }
-struct Snapshot: Codable, Hashable { var vault: Vault; var now: String; var cards: [Card]; var tasks: [Job]; var vision: String; var goals: [Goal]; var numbers: [Figures]? }
+struct Snapshot: Codable, Hashable { var vault: Vault; var now: String; var cards: [Card]; var tasks: [Job]; var vision: String; var goals: [Goal]; var numbers: [Figures]?; var notes: Bool? }   // "notes": the computer takes changes of a note
 
 /// One decision or one new task. The id lets the computer count it one time, also if the phone sends it again.
 struct Change: Codable, Hashable, Identifiable {
@@ -44,7 +44,7 @@ struct Change: Codable, Hashable, Identifiable {
     var item = "", title = "", note = "", text = "", who = "", at = ""
     var rev = 1
     var when: String?, due: String?, goal: String?   // of a task
-    var high: Bool?, check: [Step]?
+    var high: Bool?, check: [Step]?, memo: String?
     var done: Bool?, gone: Bool?, n: Int?            // a new task that changed again before the computer had it. "n" counts these changes
 }
 extension Change { var lines: [String] { text.components(separatedBy: "\n") } }
@@ -125,7 +125,7 @@ struct Saved: Codable {
     var cards: [Card] { let gone = Set(mine.map(\.item)); return (state?.cards ?? []).filter { !gone.contains($0.id) }.sorted { ($0.order, $0.at) < ($1.order, $1.at) } }
     var tasks: [Job] {
         let gone = Set(mine.filter { $0.act != "edit" }.map(\.item)), new = Dictionary(mine.filter { $0.act == "edit" }.map { ($0.item, $0) }, uniquingKeysWith: { _, b in b })
-        return (state?.tasks ?? []).filter { !gone.contains($0.id) }.map { x in guard let c = new[x.id] else { return x }; var j = x; j.title = c.text; j.when = c.when ?? ""; j.due = c.due ?? ""; if j.when != x.when { j.eve = false }; if j.when.count != 10 { j.time = "" }; j.high = c.high ?? j.high; j.check = c.check ?? j.check; return j }.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
+        return (state?.tasks ?? []).filter { !gone.contains($0.id) }.map { x in guard let c = new[x.id] else { return x }; var j = x; j.title = c.text; j.when = c.when ?? ""; j.due = c.due ?? ""; if j.when != x.when { j.eve = false }; if j.when.count != 10 { j.time = "" }; j.high = c.high ?? j.high; j.check = c.check ?? j.check; j.memo = c.memo ?? j.memo; return j }.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
     }
     var added: [Change] { mine.filter { $0.act == "add" && $0.done != true && $0.gone != true } }
     /// All open tasks of the person in the parts of the list. A part without a task is not there.
@@ -140,7 +140,7 @@ struct Saved: Codable {
     /// A task that the computer has: only the last version of a change waits.
     mutating func edit(_ x: Job, text: String, when: String, due: String, high: Bool? = nil, check: [Step]? = nil) -> Change {
         queue.removeAll { $0.act == "edit" && $0.item == x.id }
-        let c = Change(vault: vault, act: "edit", item: x.id, title: x.title, text: text, at: x.at, rev: x.rev, when: when, due: due, high: high ?? x.high, check: check ?? x.check); queue.append(c); return c
+        let c = Change(vault: vault, act: "edit", item: x.id, title: x.title, text: text, at: x.at, rev: x.rev, when: when, due: due, high: high ?? x.high, check: check ?? x.check, memo: state?.notes == true ? x.memo : nil); queue.append(c); return c
     }
     /// A task that the computer does not have yet.
     mutating func change(_ id: String, _ f: (inout Change) -> Void) { guard let i = queue.firstIndex(where: { $0.id == id }) else { return }; f(&queue[i]); queue[i].n = (queue[i].n ?? 0) + 1 }
@@ -155,7 +155,7 @@ struct Saved: Codable {
             guard let o = r[c.id], o.later != true else { return c }
             // The person changed the new task again while it was on its way. The rest follows as a change of the task that the computer has now.
             guard c.act == "add", o.ok, (c.n ?? 0) > (o.n ?? 0), let x = a.state.tasks.first(where: { $0.id == o.item }) else { return nil }
-            return Change(vault: c.vault, act: c.gone == true ? "delete" : c.done == true ? "finish" : "edit", item: x.id, title: c.title, text: c.text.split(separator: "\n").first.map(String.init) ?? x.title, at: x.at, rev: x.rev, when: c.when ?? "", due: c.due ?? "", high: c.high, check: c.check)
+            return Change(vault: c.vault, act: c.gone == true ? "delete" : c.done == true ? "finish" : "edit", item: x.id, title: c.title, text: c.text.split(separator: "\n").first.map(String.init) ?? x.title, at: x.at, rev: x.rev, when: c.when ?? "", due: c.due ?? "", high: c.high, check: c.check, memo: c.lines.count > 1 || !x.memo.isEmpty ? c.lines.dropFirst().joined(separator: "\n") : nil)
         }
         return no
     }
@@ -209,6 +209,20 @@ extension Job {
     }
 }
 /// One line of the list: a task of the computer, or a new one that still waits on the phone.
+/// The open task of the list. It keeps what the person writes until the card closes.
+struct Draft: Equatable {
+    struct Row: Identifiable, Equatable { let id = UUID(); var t: String, on: Bool }
+    let e: Entry; var title, memo, when, due: String; var high: Bool, rows: [Row], more = ""
+    init(_ e: Entry) { self.e = e; let x = e.job; title = x.title; memo = x.memo; when = x.when; due = x.due; high = x.high == true; rows = (x.check ?? []).map { Row(t: $0.t, on: $0.on) } }
+    mutating func add() { let t = more.trimmingCharacters(in: .whitespacesAndNewlines); more = ""; if !t.isEmpty, rows.count < 50 { rows.append(Row(t: String(t.prefix(200)), on: false)) } }
+    /// The task with the changes. An empty title keeps the old one, and an empty subtask goes away.
+    var job: Job {
+        var d = self; d.add(); var x = e.job; let t = title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty { x.title = t }
+        let n = memo.trimmingCharacters(in: .whitespacesAndNewlines); if n != x.memo.trimmingCharacters(in: .whitespacesAndNewlines) { x.memo = n }
+        if x.when != when { x.when = when; x.eve = false; if when.count != 10 { x.time = "" } }; x.due = due; if x.high != nil { x.high = high }
+        if x.check != nil { x.check = d.rows.map { Step(t: $0.t.trimmingCharacters(in: .whitespacesAndNewlines), on: $0.on) }.filter { !$0.t.isEmpty } }; return x
+    }
+}
 struct Entry: Hashable, Identifiable { var job: Job; var new: Change?; var id: String { job.id } }
 struct Part: Hashable, Identifiable {
     enum Kind: String, CaseIterable { case high = "High priority", today = "Today", evening = "This evening", any = "Any time", later = "Upcoming", someday = "Someday" }

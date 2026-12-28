@@ -33,7 +33,8 @@ struct Status: View {
     var body: some View {
         let n = m.saved.queue.count
         HStack {
-            if let c = m.last { Text(label(c)).lineLimit(1); Spacer(); Button("Undo") { withAnimation { m.undo() } }.fontWeight(.semibold) }
+            if m.open != nil { Text("Changes save when you close the task").lineLimit(1); Spacer(); Button("Done") { withAnimation { m.close() } }.fontWeight(.semibold).foregroundStyle(Color.primary) }
+            else if let c = m.last { Text(label(c)).lineLimit(1); Spacer(); Button("Undo") { withAnimation { m.undo() } }.fontWeight(.semibold) }
             else { Text((m.near ? "Connected" : m.root != nil ? "Over iCloud" + (m.saved.synced.map { ", " + ($0.formatted(Calendar.current.isDateInToday($0) ? .dateTime.hour().minute() : .dateTime.day().month().hour().minute())) } ?? "") : "Offline") + (n > 0 && m.last == nil ? " · \(n) \(n == 1 ? "change waits" : "changes wait")" : "")).lineLimit(1); Spacer(); if let v = m.saved.state?.vault.name { Text(v).lineLimit(1) } }
         }.font(.footnote).foregroundStyle(m.last == nil ? .secondary : .primary).padding(.horizontal, 16).padding(.vertical, 8).background(Color(.systemBackground))
     }
@@ -109,28 +110,46 @@ struct NoteView: View {
     }
 }
 
-/// The tasks of the person in parts: high priority, today, later. A press on the circle finishes a task, and a press on the text opens it.
+/// The tasks of the person in parts: high priority, today, later. A press on the circle finishes a task, and a press on the text opens it in its place. A press beside it closes it.
 struct ListView: View {
     @EnvironmentObject var m: Model
     @State private var text = ""
     @State private var agent = false
     @FocusState private var on: Bool
-    @State private var open: Entry?
+    @State private var box: CGRect = .zero         // the size of the open task
     @State private var wide: Set<String> = []      // these tasks show their subtasks
     @State private var someday = false
     var body: some View {
         let parts = m.saved.parts(), agents = m.saved.added.filter { $0.who == "agent" }
-        NavigationStack {
+        let open = m.open.flatMap { id in parts.contains { p in (p.id != .someday || someday) && p.list.contains { $0.id == id } } ? id : nil }
+        NavigationStack { ScrollViewReader { s in
             List {
-                Text("To do").font(.largeTitle.bold()).listRowSeparator(.hidden).accessibilityAddTraits(.isHeader)
+                Text("To do").font(.largeTitle.bold()).frame(maxWidth: .infinity, alignment: .leading).modifier(Rest(off: open != nil, tap: close)).listRowSeparator(.hidden).accessibilityAddTraits(.isHeader)
                 ForEach(parts) { p in Section {
-                    if p.id != .someday || someday { ForEach(p.list) { e in line(e, p.id); if wide.contains(e.id) { steps(e) } } }
-                } header: { head(p) }.listSectionSeparator(.hidden) }
+                    if p.id != .someday || someday { ForEach(p.list) { e in
+                        if e.id == open { card(e, { show(s, e.id, .bottom) }, { show(s, e.id, nil) }) } else { Group { line(e, p.id); if wide.contains(e.id) { steps(e) } }.modifier(Rest(off: open != nil, tap: close)) }
+                    } }
+                } header: { head(p).modifier(Rest(off: open != nil, tap: close)) }.listSectionSeparator(.hidden) }
                 if !agents.isEmpty { Section { ForEach(agents) { c in HStack(alignment: .firstTextBaseline, spacing: 12) { Image(systemName: "arrow.up.circle").font(.title3); VStack(alignment: .leading, spacing: 2) { Text(c.title); Text("Starts when your computer has it").font(.footnote).foregroundStyle(.secondary) } }.swipeActions { Button("Delete", role: .destructive) { withAnimation { m.change(c) { $0.gone = true } } } } } } header: { Text("For an agent").font(.title3.bold()).foregroundStyle(Color.primary).textCase(nil) }.listSectionSeparator(.hidden) }
                 if parts.isEmpty, agents.isEmpty { Text("Nothing is open. Write what you need in the field below.").foregroundStyle(.secondary).listRowSeparator(.hidden) }
-            }.listStyle(.plain).listSectionSpacing(0).environment(\.defaultMinListRowHeight, 36).scrollDismissesKeyboard(.immediately).simultaneousGesture(TapGesture().onEnded { on = false }).toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { field }
-        }.sheet(item: $open) { TaskView($0) }
+                if open != nil { Color.clear.frame(height: 420).modifier(Rest(off: true, tap: close)).listRowSeparator(.hidden) }
+            }.listStyle(.plain).listSectionSpacing(0).environment(\.defaultMinListRowHeight, 36).scrollDismissesKeyboard(.immediately).simultaneousGesture(TapGesture().onEnded { on = false }, including: open == nil ? .all : .subviews)   // it would block the calendar of the open task
+           .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { if open == nil { field } }
+            .onChange(of: open) { _, id in if let id { show(s, id, nil) } }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in if let open, box.height < 380 { show(s, open, nil) } }   // a longer card does not fit above the keyboard
+        } }.onDisappear { m.close() }
+    }
+    /// The rest of the list while a task is open: quiet, and a press closes the task.
+    struct Rest: ViewModifier {
+        let off: Bool, tap: () -> Void
+        func body(content: Content) -> some View { content.opacity(off ? 0.35 : 1).allowsHitTesting(!off).overlay { if off { Color.clear.contentShape(Rectangle()).onTapGesture(perform: tap).accessibilityHidden(true) } } }
+    }
+    func close() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil); withAnimation { m.close() } }
+    func show(_ s: ScrollViewProxy, _ id: String, _ a: UnitPoint?) { Task { try? await Task.sleep(for: .milliseconds(300)); withAnimation { s.scrollTo(id, anchor: a) } } }
+    func card(_ e: Entry, _ grew: @escaping () -> Void, _ fit: @escaping () -> Void) -> some View {
+        TaskCard(box: m.draft ?? Sheet(Draft(e)), close: close, grew: grew).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { let more = $0.height > box.height + 1; box = $0; if more, $0.height < 380 { fit() } }.id(e.id)
+            .listRowInsets(EdgeInsets(top: 8, leading: 6, bottom: 12, trailing: 6)).listRowSeparator(.hidden)
     }
     @ViewBuilder func head(_ p: Part) -> some View {
         let t = HStack(alignment: .firstTextBaseline, spacing: 8) { Text(p.id.rawValue).font(.title3.bold()).foregroundStyle(Color.primary); Text("\(p.list.count)").font(.subheadline).foregroundStyle(.secondary); Spacer(); if p.id == .someday { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary).rotationEffect(.degrees(someday ? 90 : 0)) } }.textCase(nil).padding(.vertical, 4).contentShape(Rectangle())
@@ -141,7 +160,7 @@ struct ListView: View {
         let s = [x.high == true && k != .high ? "High priority" : "", k == .later ? Day.name(x.when) : k == .high && x.eve == true && x.when == Day.today ? "This evening" : k == .high && x.when == Day.today ? "Today" : "", k == .someday ? "" : x.time, x.due.isEmpty ? "" : late ? "Deadline was " + Day.name(x.due) : "Deadline " + Day.name(x.due), x.repeats ? "Repeats" : "", x.memo.isEmpty ? "" : "Note", e.new == nil ? "" : "Not sent yet"].filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button { withAnimation { m.finish(e) } } label: { Image(systemName: x.repeats ? "repeat.circle" : "circle").font(.title3) }.buttonStyle(.plain).disabled(x.repeats).accessibilityLabel("Done: " + x.title)
-            VStack(alignment: .leading, spacing: 2) { Text(x.title); if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(late ? Color.red : .secondary) } }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { if !on { open = e } }.accessibilityAddTraits(.isButton)
+            VStack(alignment: .leading, spacing: 2) { Text(x.title); if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(late ? Color.red : .secondary) } }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { if !on { withAnimation { m.show(e) } } }.accessibilityAddTraits(.isButton)
             if !c.isEmpty { Button { withAnimation { if wide.remove(e.id) == nil { wide.insert(e.id) } } } label: { HStack(spacing: 4) { Text("\(c.filter(\.on).count)/\(c.count)").monospacedDigit(); Image(systemName: "chevron.right").rotationEffect(.degrees(wide.contains(e.id) ? 90 : 0)) }.font(.footnote).foregroundStyle(.secondary).padding(.vertical, 6).padding(.leading, 8).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("\(c.filter(\.on).count) of \(c.count) subtasks are done. " + (wide.contains(e.id) ? "Hide them" : "Show them")) }
         }
         .swipeActions(edge: .trailing) { Button("Delete", role: .destructive) { withAnimation { m.delete(e) } } }
@@ -169,71 +188,103 @@ struct ListView: View {
     }
 }
 
-/// One task: its text, subtasks, priority, day and deadline. It works without the computer.
-/// A field that keeps the keyboard after "Return". The field of SwiftUI closes it for a moment, and fast letters get lost.
+/// A field that keeps the keyboard after "Return". The field of SwiftUI closes it for a moment, and fast letters get lost. It corrects nothing itself: after "Return" iOS replaces whole lines.
 struct LineField: UIViewRepresentable {
-    let hint: String
+    let hint: String, focus: Int        // a new number opens the keyboard
     @Binding var text: String
     let enter: () -> Void
     final class Coordinator: NSObject, UITextFieldDelegate {
-        var f: LineField
+        var f: LineField, focus = 0
         init(_ f: LineField) { self.f = f }
         @objc func typed(_ v: UITextField) { f.text = v.text ?? "" }
         func textFieldShouldReturn(_ v: UITextField) -> Bool { f.text = v.text ?? ""; if f.text.trimmingCharacters(in: .whitespaces).isEmpty { v.resignFirstResponder() } else { f.enter(); v.text = "" }; return false }
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> UITextField {
-        let v = UITextField(); v.placeholder = hint; v.font = .preferredFont(forTextStyle: .body); v.adjustsFontForContentSizeCategory = true; v.returnKeyType = .next; v.delegate = context.coordinator
+        let v = UITextField(); v.placeholder = hint; v.font = .preferredFont(forTextStyle: .body); v.adjustsFontForContentSizeCategory = true; v.returnKeyType = .next; v.autocorrectionType = .no; v.inlinePredictionType = .no; v.delegate = context.coordinator
         v.addTarget(context.coordinator, action: #selector(Coordinator.typed(_:)), for: .editingChanged); v.setContentHuggingPriority(.required, for: .vertical); v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); return v
     }
-    func updateUIView(_ v: UITextField, context: Context) { context.coordinator.f = self; if v.text != text, v.markedTextRange == nil { v.text = text } }
+    func updateUIView(_ v: UITextField, context: Context) { let c = context.coordinator; c.f = self; if c.focus != focus { c.focus = focus; DispatchQueue.main.async { v.becomeFirstResponder() } }; if !v.isFirstResponder, v.text != text { v.text = text } }
 }
-struct TaskView: View {
-    struct Row: Identifiable { let id = UUID(); var t: String, on: Bool }
+
+/// A text of one or more lines in a list. The field of SwiftUI closes the keyboard there after "Return", and the next line gets lost.
+struct TextArea: UIViewRepresentable {
+    let hint: String, style: UIFont.TextStyle, color: UIColor
+    @Binding var text: String
+    var enter: (() -> Void)? = nil      // with this, "Return" does not start a new line
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var f: TextArea
+        init(_ f: TextArea) { self.f = f }
+        func textViewDidChange(_ v: UITextView) { v.subviews.first { $0 is UILabel }?.isHidden = !v.text.isEmpty; f.text = v.text; v.invalidateIntrinsicContentSize() }
+        func textView(_ v: UITextView, shouldChangeTextIn r: NSRange, replacementText t: String) -> Bool { guard let enter = f.enter, t == "\n" else { return true }; v.resignFirstResponder(); enter(); return false }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> UITextView {
+        let v = UITextView(), l = UILabel(), font = UIFont.preferredFont(forTextStyle: style); v.isScrollEnabled = false; v.backgroundColor = .clear; v.textContainerInset = .zero; v.textContainer.lineFragmentPadding = 0; v.font = font; v.adjustsFontForContentSizeCategory = true; v.textColor = color; v.accessibilityLabel = hint
+        v.text = text; if enter != nil { v.returnKeyType = .done }; v.delegate = context.coordinator; v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        l.text = hint; l.font = font; l.adjustsFontForContentSizeCategory = true; l.textColor = .placeholderText; l.isAccessibilityElement = false; l.isHidden = !text.isEmpty; l.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(l); NSLayoutConstraint.activate([l.topAnchor.constraint(equalTo: v.topAnchor), l.leadingAnchor.constraint(equalTo: v.leadingAnchor)]); return v
+    }
+    func updateUIView(_ v: UITextView, context: Context) { context.coordinator.f = self; if !v.isFirstResponder, v.text != text { v.text = text; v.subviews.first { $0 is UILabel }?.isHidden = !text.isEmpty } }
+    func sizeThatFits(_ p: ProposedViewSize, uiView v: UITextView, context: Context) -> CGSize? { guard let w = p.width, w > 0, w < 10000 else { return nil }; return CGSize(width: w, height: ceil(v.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height)) }
+}
+
+/// The open task in its place in the list: title, note, subtasks, and one row for the day, the deadline and the priority. It saves when it closes.
+struct TaskCard: View {
+    enum Pick { case day, due }
     @EnvironmentObject var m: Model
-    @Environment(\.dismiss) private var dismiss
-    let e: Entry
-    @State private var text: String
-    @State private var when: String
-    @State private var due: String
-    @State private var high: Bool
-    @State private var rows: [Row]
-    @State private var more = ""
-    init(_ e: Entry) { self.e = e; let x = e.job; _text = State(initialValue: x.title); _when = State(initialValue: x.when); _due = State(initialValue: x.due); _high = State(initialValue: x.high == true); _rows = State(initialValue: (x.check ?? []).map { Row(t: $0.t, on: $0.on) }) }
+    @ObservedObject var box: Sheet
+    @State private var pick: Pick?
+    @State private var adding = 0       // counts the presses on the sign for subtasks
+    let close: () -> Void, grew: () -> Void
+    var d: Draft { get { box.d } nonmutating set { box.d = newValue } }
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { p in Form {
-                TextField("Task", text: $text, axis: .vertical).lineLimit(1...6).font(.headline)
-                if m.rich { Section("Subtasks") {
-                    ForEach($rows) { $r in HStack(spacing: 12) {
-                        Button { r.on.toggle() } label: { Image(systemName: r.on ? "checkmark.circle.fill" : "circle").font(.title3) }.buttonStyle(.plain).foregroundStyle(r.on ? .secondary : .primary).accessibilityLabel((r.on ? "Open again: " : "Done: ") + r.t)
-                        TextField("Subtask", text: $r.t).strikethrough(r.on).foregroundStyle(r.on ? .secondary : .primary)
-                    } }.onDelete { rows.remove(atOffsets: $0) }
-                    if rows.count < 50 { HStack(spacing: 12) { Image(systemName: "plus.circle").font(.title3).foregroundStyle(.secondary); LineField(hint: "Add a subtask", text: $more) { add(more); more = "" } }.id("more") }
-                } }
-                Section {
-                    if m.rich { Toggle("High priority", isOn: $high).tint(.gray) }
-                    Picker("Day", selection: Binding(get: { when.count == 10 ? "day" : when }, set: { when = $0 == "day" ? Day.today : $0 })) { Text("No day").tag(""); Text("On a day").tag("day"); Text("Someday").tag("someday") }
-                    if when.count == 10 { date("Which day", $when) }
-                    Toggle("Deadline", isOn: Binding(get: { !due.isEmpty }, set: { due = $0 ? Day.today : "" })).tint(.gray)
-                    if !due.isEmpty { date("Until", $due) }
-                }
-                if !e.job.memo.isEmpty { Section("Note") { Text(e.job.memo) } }
-                Section { Button("Delete the task", role: .destructive) { dismiss(); withAnimation { m.delete(e) } } } footer: { if e.job.repeats { Text("The task does not repeat any more after this.") } }
-            }.onChange(of: rows.count) { a, b in if b > a { Task { try? await Task.sleep(for: .milliseconds(250)); withAnimation { p.scrollTo("more", anchor: .center) } } } } }.navigationTitle("Task").navigationBarTitleDisplayMode(.inline).toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+        let x = d.e.job
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Button { let e = d.e; withAnimation { m.close(); m.finish(e) } } label: { Image(systemName: x.repeats ? "repeat.circle" : "circle").font(.title3) }.buttonStyle(.plain).disabled(x.repeats).accessibilityLabel("Done: " + d.title)
+                TextArea(hint: "Task", style: .body, color: .label, text: $box.d.title, enter: close).padding(.top, 1)
             }
-        }.presentationDetents([.large]).interactiveDismissDisabled(result != e.job || !more.isEmpty)
+            Group { if m.notes(d.e) { TextArea(hint: "Notes", style: .subheadline, color: .secondaryLabel, text: $box.d.memo) } else if !d.memo.isEmpty { Text(d.memo) } }.font(.subheadline).foregroundStyle(.secondary).padding(.leading, 34)
+            if m.rich, !d.rows.isEmpty || adding > 0 { VStack(alignment: .leading, spacing: 0) {
+                ForEach($box.d.rows) { $r in HStack(spacing: 10) {
+                    Button { withAnimation { r.on.toggle() } } label: { Image(systemName: r.on ? "checkmark.circle.fill" : "circle").frame(minWidth: 24, minHeight: 36, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(r.on ? .secondary : .primary).accessibilityLabel((r.on ? "Open again: " : "Done: ") + r.t)
+                    TextField("Subtask", text: $r.t).strikethrough(r.on).foregroundStyle(r.on ? .secondary : .primary)
+                    Button { let id = r.id; withAnimation { d.rows.removeAll { $0.id == id } } } label: { Image(systemName: "xmark").font(.caption).frame(width: 32, height: 36).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(.tertiary).accessibilityLabel("Remove: " + r.t)
+                }; Divider() }
+                if d.rows.count < 50 { HStack(spacing: 10) { Image(systemName: "plus").foregroundStyle(.tertiary).frame(width: 24, alignment: .leading); LineField(hint: "Add a subtask", focus: adding, text: $box.d.more) { d.add() } }.frame(minHeight: 36) }
+            }.font(.subheadline).padding(.leading, 34) }
+            if pick == .day { date($box.d.when) } else if pick == .due { date($box.d.due) }
+            HStack(spacing: 2) {
+                if !d.when.isEmpty { days { Label(d.when == "someday" ? "Someday" : x.eve == true && d.when == x.when ? "This evening" : Day.name(d.when) + (d.when == x.when && !x.time.isEmpty ? " " + x.time : ""), systemImage: d.when == "someday" ? "archivebox" : d.when == Day.today ? "star.fill" : "calendar") } }
+                if !d.due.isEmpty { dues { Label(Day.name(d.due), systemImage: "flag.fill") }.foregroundStyle(d.due < Day.today ? Color.red : .primary).accessibilityLabel("Deadline " + Day.name(d.due)) }
+                Spacer(minLength: 0)
+                if d.when.isEmpty { days { Image(systemName: "calendar") }.accessibilityLabel("Day") }
+                if m.rich {
+                    if d.rows.isEmpty { Button { adding += 1 } label: { sign("checklist") }.accessibilityLabel("Add subtasks") }
+                    Button { d.high.toggle() } label: { sign(d.high ? "exclamationmark.circle.fill" : "exclamationmark.circle") }.foregroundStyle(d.high ? .primary : .secondary).accessibilityLabel("High priority").accessibilityAddTraits(d.high ? .isSelected : [])
+                }
+                if d.due.isEmpty { Button { withAnimation { d.due = Day.today; pick = .due } } label: { sign("flag") }.accessibilityLabel("Deadline") }
+                Button { let e = d.e; withAnimation { m.drop(); m.delete(e) } } label: { sign("trash") }.accessibilityLabel("Delete the task")
+            }.buttonStyle(.plain).labelStyle(Tight()).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 26)
+        }
+        .onChange(of: d.rows.count) { a, b in if b > a { grew() } }.onChange(of: pick) { _, p in if p != nil { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil); grew() } }
+        .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 8)
+        .background { RoundedRectangle(cornerRadius: 14).fill(Color(UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .systemBackground })).shadow(color: .black.opacity(0.16), radius: 10, y: 3) }
     }
-    func date(_ t: String, _ s: Binding<String>) -> some View { DatePicker(t, selection: Binding(get: { Day.date(s.wrappedValue) ?? Date() }, set: { s.wrappedValue = Day.text($0) }), displayedComponents: .date) }
-    func add(_ s: String) { let t = s.trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty, rows.count < 50 { rows.append(Row(t: String(t.prefix(200)), on: false)) } }
-    /// The task with the changes of this page
-    var result: Job {
-        var x = e.job; let t = text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty { x.title = t }
-        if x.when != when { x.when = when; x.eve = false }; x.due = due; if m.rich { x.high = high; x.check = rows.map { Step(t: $0.t.trimmingCharacters(in: .whitespacesAndNewlines), on: $0.on) }.filter { !$0.t.isEmpty } }; return x
+    struct Tight: LabelStyle { func makeBody(configuration c: Configuration) -> some View { HStack(spacing: 6) { c.icon; c.title }.lineLimit(1).fixedSize() } }
+    func sign(_ s: String) -> some View { Image(systemName: s).font(.body).frame(width: 40, height: 40).contentShape(Rectangle()) }
+    func days(@ViewBuilder _ l: () -> some View) -> some View {
+        Menu {
+            Button("Today", systemImage: "star") { set(Day.today) }; Button("Tomorrow", systemImage: "sunrise") { set(Day.text(Date().addingTimeInterval(86400))) }
+            Button("Choose a day", systemImage: "calendar") { withAnimation { if d.when.count != 10 { d.when = Day.today }; pick = .day } }; Button("Someday", systemImage: "archivebox") { set("someday") }
+            if !d.when.isEmpty { Button("No day", systemImage: "calendar.badge.minus") { set("") } }
+        } label: { l().frame(minWidth: 40, minHeight: 40).padding(.horizontal, d.when.isEmpty ? 0 : 8).contentShape(Rectangle()) }.foregroundStyle(d.when.isEmpty ? .secondary : .primary)
     }
-    func save() { add(more); let x = result; dismiss(); withAnimation { m.set(e) { $0 = x } } }
+    func dues(@ViewBuilder _ l: () -> some View) -> some View {
+        Menu { Button("Choose a day", systemImage: "calendar") { withAnimation { pick = .due } }; Button("No deadline", systemImage: "flag.slash") { withAnimation { d.due = ""; pick = nil } } } label: { l().frame(minHeight: 40).padding(.horizontal, 8).contentShape(Rectangle()) }
+    }
+    func set(_ s: String) { withAnimation { d.when = s; pick = nil } }
+    func date(_ s: Binding<String>) -> some View { DatePicker("Day", selection: Binding(get: { Day.date(s.wrappedValue) ?? Date() }, set: { s.wrappedValue = Day.text($0); withAnimation { pick = nil } }), displayedComponents: .date).datePickerStyle(.graphical).labelsHidden().tint(.primary) }
 }
 
 /// The main numbers of each part. A press shows where a number comes from.

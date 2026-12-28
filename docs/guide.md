@@ -182,7 +182,7 @@ With a free Apple account the app stops after 7 days. Then press Run again. With
 
 - **Same network:** the phone talks to your computer directly and encrypted, in the same private network. All other devices stay blocked.
 - **Offline:** the phone keeps a copy. You can decide, write tasks, change them, finish or delete them, and enter the number of a goal. The changes wait on the phone.
-- **To do:** the same parts as on the computer. Press a task to change its text, subtasks, priority, day and deadline. Swipe it left to delete it, right to give it a high priority, or hold it for more. "Undo" shows at the top for 6 seconds.
+- **To do:** the same parts as on the computer. Press a task: it opens in its place in the list. There you change its title, note, subtasks, day, priority and deadline. Press beside it or "Done" to close it. It saves by itself. Swipe a task left to delete it, right to give it a high priority, or hold it for more. "Undo" shows at the top for 6 seconds.
 - **On the go, over iCloud:** in the app, open Phone and turn on "Sync over iCloud". Choose your vault, if it is in iCloud Drive, or choose "iCloud Drive" itself. Press "Open". Then open the app one time in the same Wi-Fi as your computer. From then on, the phone and the computer leave encrypted files there: in a vault in the hidden folder `.foki/phone`, else in a folder "Foki". Only these two can read them. Your computer must be on, with Foki open, to take the changes. If it is off, they wait. macOS can ask if Foki may use iCloud Drive: allow it.
 - **Goals:** press a key result to see its progress, its source and the work for it.
 - **Changed cards:** if a card changed on the computer in the meantime, your decision does not count and the card comes back.

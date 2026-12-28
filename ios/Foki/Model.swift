@@ -2,6 +2,9 @@ import SwiftUI
 import UIKit
 @preconcurrency import UserNotifications
 
+/// Holds the text of the open task. The card and the model use the same one, so the last letter is there when the app closes.
+@MainActor final class Sheet: ObservableObject { @Published var d: Draft; init(_ d: Draft) { self.d = d } }
+
 @MainActor final class Model: ObservableObject {
     @Published private(set) var saved = Disk.load()
     @Published private(set) var computer = Keychain.load()
@@ -10,6 +13,8 @@ import UIKit
     @Published private(set) var last: Change?      // "Undo" shows for this one
     private var before: Change?                    // the change that "last" replaced: "Undo" brings it back
     @Published var message = ""
+    @Published private(set) var open: String?      // the id of the open task of the list
+    private(set) var draft: Sheet?                 // its text. The card writes each letter into it, and the list does not draw again
     private var door: Door?, wait: Date = .distantPast, timer: Task<Void, Never>?
     static let undo: TimeInterval = 6
     @Published private(set) var cloud = UserDefaults.standard.bool(forKey: "cloud")   // the person turned on iCloud
@@ -26,7 +31,7 @@ import UIKit
     func stop() { timer?.cancel(); timer = nil; near = false }
     /// The person leaves the app: send what waits, also a change that still shows "Undo".
     func leave() {
-        stop(); last = nil; guard !saved.queue.isEmpty else { return }; let a = UIApplication.shared; var id = UIBackgroundTaskIdentifier.invalid
+        close(); stop(); last = nil; guard !saved.queue.isEmpty else { return }; let a = UIApplication.shared; var id = UIBackgroundTaskIdentifier.invalid
         id = a.beginBackgroundTask { a.endBackgroundTask(id); id = .invalid }; Task { while busy { try? await Task.sleep(for: .milliseconds(200)) }; await sync(); if timer == nil { near = false }; if id != .invalid { a.endBackgroundTask(id); id = .invalid } }
     }
 
@@ -75,7 +80,8 @@ import UIKit
     func sync() async {
         guard let c = computer, !busy else { return }; if last != nil, Date() >= wait { last = nil }
         struct Ask: Encodable { var changes: [Change]; var cloud: String? }
-        busy = true; defer { busy = false }; await post(saved.queue.filter { $0.id != last?.id }); let hold = last?.id, out = saved.queue.filter { $0.id != hold }, folder = cloud ? place?.name : ""
+        // A new task that is open on the phone waits, because it gets another id on the computer.
+        busy = true; defer { busy = false }; let stay = [last?.id, draft?.d.e.new?.id], out = saved.queue.filter { !stay.contains($0.id) }; await post(out); let folder = cloud ? place?.name : ""
         let d = door ?? Door(fingerprint: c.fingerprint); door = d
         do {
             let (a, host): (Answer, String) = try await d.post("/sync", Ask(changes: out, cloud: folder), to: c)
@@ -92,7 +98,13 @@ import UIKit
     /// A new task that still waits on the phone
     func change(_ c: Change, _ f: (inout Change) -> Void) { before = saved.queue.first { $0.id == c.id }; saved.change(c.id, f); last = saved.queue.first { $0.id == c.id }; wait = Date().addingTimeInterval(Self.undo); write() }
     /// One way to change a line of the list, on the computer or still on the phone
-    func set(_ e: Entry, _ f: (inout Job) -> Void) { var j = e.job; f(&j); guard j != e.job else { return }; if let c = e.new { change(c) { if j.title != e.job.title { $0.text = j.title + (j.memo.isEmpty ? "" : "\n" + j.memo); $0.title = String(j.title.prefix(60)) }; $0.when = j.when; $0.due = j.due; $0.high = j.high; $0.check = j.check } } else { edit(j) } }
+    func set(_ e: Entry, _ f: (inout Job) -> Void) { var j = e.job; f(&j); guard j != e.job else { return }; if let c = e.new { change(c) { if j.title != e.job.title || j.memo != e.job.memo { $0.text = j.title + (j.memo.isEmpty ? "" : "\n" + j.memo); $0.title = String(j.title.prefix(60)) }; $0.when = j.when; $0.due = j.due; $0.high = j.high; $0.check = j.check } } else { edit(j) } }
+    func show(_ e: Entry) { close(); draft = Sheet(Draft(e)); open = e.id }
+    func drop() { draft = nil; open = nil }
+    /// Closes the open task and keeps its changes.
+    func close() { guard let d = draft?.d else { return }; drop(); let x = d.job; set(d.e) { $0 = x } }
+    /// An old Foki on the computer does not take a changed note.
+    func notes(_ e: Entry) -> Bool { e.new != nil || saved.state?.notes == true }
     func finish(_ e: Entry) { if let c = e.new { change(c) { $0.done = true } } else { finish(e.job) } }
     func delete(_ e: Entry) { if let c = e.new { change(c) { $0.gone = true } } else { add(Change(vault: saved.state?.vault.id ?? "", act: "delete", item: e.job.id, title: e.job.title, at: e.job.at, rev: e.job.rev)) } }
     /// An old Foki on the computer has no subtasks for the phone.

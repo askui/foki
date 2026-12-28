@@ -57,6 +57,16 @@ s.queue = [Change(vault: v, act: "add", title: "Gone", text: "Gone", who: "me", 
 let (q2, _): (Answer, String) = try await door.post("/sync", Ask(changes: g0), to: c); let had = q2.state.tasks.first { $0.title == "Gone" }?.check?.count == 1; _ = s.take(q2); let del = s.queue.map(\.act) == ["delete"], (q3, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c)
 ok("a new task that is deleted on its way is gone on the computer too", had && del && s.take(q3).isEmpty && !s.tasks.contains { $0.title == "Gone" }); s.queue = [Change(vault: "other", act: "add", title: "Other", text: "Other", who: "me")]
 
+// the open task
+s.queue.removeAll(); let oe = s.parts().flatMap(\.list).first { $0.id == "T-1" }!; var d1 = Draft(oe); ok("an open task without a change stays the same", d1.job == oe.job)
+d1.title = "  "; d1.memo = "One\nTwo\n"; d1.more = "Three"; ok("an empty title keeps the old one, and a line without Return counts", d1.job.title == oe.job.title && d1.job.memo == "One\nTwo" && d1.job.check?.map(\.t) == ["One", "Two", "Three"])
+d1.title = "With note"; _ = s.edit(d1.job, text: d1.job.title, when: "", due: "", check: d1.job.check); ok("the list shows the note at once", s.tasks.first { $0.id == "T-1" }?.memo == "One\nTwo")
+let (n1, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("the note arrives", s.take(n1).isEmpty && s.state?.tasks.first { $0.id == "T-1" }?.memo == "One\nTwo")
+s.queue = [Change(vault: v, act: "add", title: "Noted", text: "Noted\nFirst", who: "me")]; let m0 = s.queue; s.change(m0[0].id) { $0.text = "Noted\nSecond" }
+let (n2, _): (Answer, String) = try await door.post("/sync", Ask(changes: m0), to: c); _ = s.take(n2); let (n3, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c)
+ok("a note that changes on its way is right on the computer", s.take(n3).isEmpty && s.state?.tasks.first { $0.title == "Noted" }?.memo == "Second")
+let back = s.tasks.first { $0.id == "T-1" }!; _ = s.edit(back, text: "Fourth", when: "", due: ""); let (n4, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); _ = s.take(n4); s.queue = [Change(vault: "other", act: "add", title: "Other", text: "Other", who: "me")]
+
 // over iCloud Drive: here a normal folder
 let docs = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("Foki"), box = Box(token: c.token, documents: docs)
 func wait(_ f: () -> Bool) async -> Bool { for _ in 0..<60 { if f() { return true }; try? await Task.sleep(for: .milliseconds(300)) }; return false }
