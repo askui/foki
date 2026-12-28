@@ -31,7 +31,7 @@ Foki has no fixed idea of how a company works. An agent learns it, and you decid
 | Suggestion | What happens when you add it |
 |---|---|
 | What the company does | Agents read it before each piece of work |
-| Stages of your sales | The sales page gets these columns and this name. You can also hide the page |
+| Stages of your sales | The sales page shows with these columns and this name |
 | Goals | They go to "Direction", with a source for each number |
 | A regular run | It starts at the time that the suggestion shows. Each run uses your model |
 | A first task | It becomes a card in Decide. An agent starts after you approve it |
@@ -54,12 +54,45 @@ The switch "Let agents act" turns on all functions of all tools, except the ones
 
 Email and invites from the app need Gmail and Google Calendar in your Claude account.
 
+## Your list
+
+Write a task in the field at the bottom and choose "I do it". Foki reads the day, the deadline and more from your words, in English and in German. Above the field you see what it understood. Press a part to keep it as normal text.
+
+| You write | Foki makes |
+|---|---|
+| Call Dana tomorrow 15:00 | Tomorrow, with a reminder at 15:00 |
+| Send the offer by Friday | A deadline on Friday |
+| Pay the rent every month on the 1st | A task that comes again |
+| Read the report this evening | Today, in the part "This evening" |
+| Learn to sail someday | A task in "Someday", out of the way |
+| Shopping: milk, bread, eggs | A task with 3 steps |
+| Print the poster #marketing +Fair | A tag and a project |
+
+![The list with the parts Today, Any time, Upcoming and Someday](list.png)
+
+- The list shows Today, This evening, Any time, Upcoming and Someday. A part shows only if it has a task. The number in the sidebar counts only work that you can do now.
+- A task with a deadline comes to Today on the day of its deadline.
+- Open a task to see its details: notes, day, deadline, repeat, steps, tags and project. Foki saves each change at once.
+- "Done" on a repeated task makes the next one. "Undo" takes both back.
+- Reminders work while Foki is open.
+
 ## Objectives and key results
 
-Write your vision and your end goal. Then press "Suggest goals". An agent reads both, and the numbers in your connected tools. It suggests up to 3 objectives.
+Open Settings, "Direction", or the tab "OKR" on Numbers. Press "Start the draft". An agent reads your vault and your connected tools. It drafts what is missing: the vision, the goals and up to 3 objectives. You can also write each part yourself.
+
+| Part | Meaning |
+|---|---|
+| Vision | The change that your company wants to make. It has no date and no number |
+| 10 years | The direction. It can be bold |
+| 5 years | The half way |
+| 1 year | A number and a date. Agents plan with this goal |
+| Objective | What you want to reach in the next months |
+| Key result | A number that shows if you reach the objective |
+
+A small "?" beside each word explains it with an example. "Let an agent draft it" writes only this part.
 
 - Each key result has the value of today, a target, a source and a rule for what counts.
-- You add, change or skip each suggestion. Nothing changes before you add it.
+- You add, change or skip each suggestion. "Use all" takes all of them, and "Undo" takes them back. Nothing changes before you add it.
 - You can also ask for key results for one objective, or for a way to measure one key result.
 
 Each key result shows its progress. If a number is missing, press "Measure it" and choose a way:
@@ -106,6 +139,7 @@ A vault is a folder with notes. It holds all data of Foki, so there is no second
 - **Several vaults:** press the name of the vault at the top left to open another one or to create one. Settings, General, "Vaults" shows the list. "Take off the list" keeps all files.
 - **One vault at a time:** agents and schedules work only for the open vault. You cannot change the vault while an agent works.
 - **A moved folder:** if the folder is not there, Foki changes nothing and asks you to find it.
+- **Page "Deals":** it shows only in a vault that needs it. That is the case if the vault has deals or stages, or if you added the page. You add, rename or hide it in Settings, "Company". A connected CRM only offers the page.
 - **Deals:** a note with `type: deal` in its properties shows on the page "Deals". The note is the source. `meta/deals` in the database only adds what the note does not have.
 - **You write nothing first.** After you connect a tool, an agent fills the vault from it. One time on each workday, it adds what is new. This works while the app is open, and each run uses your model.
 - **The folder `foki/`:** the app writes notes about company, goals, numbers, deals, decisions, waiting, team and tools there. A deal that has its own note gets no second one. It updates them after each change and uses no model for this. Write your own notes below the line at the end of a note. This text stays.

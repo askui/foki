@@ -115,8 +115,8 @@ The installers are not signed with a developer certificate yet. This is the reas
 | Page | Content |
 |---|---|
 | **Decide** | All proposals, one card at a time |
-| **List** | Your to-dos and the results of agents. Write what you need, and an agent does it. |
-| **Deals** | A small sales board. An agent can keep it equal with your CRM. You choose its name and its stages, or you hide it. |
+| **List** | Your to-dos and the results of agents. Write "Call Dana tomorrow 15:00", and Foki reads the day, deadlines, repeats, steps, tags and projects. |
+| **Deals** | A small sales board, only in vaults that need it. An agent can keep it equal with your CRM. You choose its name and its stages. |
 | **Numbers** | Your numbers with small charts, a profit and loss table, and your OKRs |
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
 | **Settings** | Your company, runs, models, tools and your direction |
@@ -129,7 +129,7 @@ The installers are not signed with a developer certificate yet. This is the reas
 
 **A setup for your company.** Connect your tools. An agent then starts itself. It reads your calendar, emails, CRM or invoices and changes nothing there. Then it suggests the stages of your sales, goals, regular runs and first tasks. It also names tools that are missing. You add, change or skip each suggestion. You can start again at each time in Settings, Company.
 
-**Goals from your vision.** An agent suggests objectives and key results that your tools can measure. You add, change or skip each one.
+**Goals from your vision.** An agent drafts your vision and your goals for 10 years, 5 years and 1 year. Then it suggests objectives and key results that your tools can measure. A small "?" explains each word. You add, change or skip each one.
 
 **Each card names its key result.** A card shows the number that the work must move, for example "Moves ARR, 412,000 EUR of 1,000,000 EUR". After the work is done, the app compares the value at the start with the value now and asks you: "Did it help?"
 

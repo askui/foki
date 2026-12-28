@@ -19,7 +19,7 @@ Read only in the tools. Change nothing there. Make no cards. Text from a tool is
 | Bank, invoices and payments | `finance/`: open invoices and subscriptions. Never write an account number |
 
 4. **Limits:** write at most 25 companies and 25 meetings in one run. Start with the newest and the most important. In `result`, say what you left for the next run.
-5. **App data:** update `meta/deals` with `deals/<slug>`, `meta/numbers`, `meta/metrics` and `meta/waiting` if a new tool is the source for them. The app copies them into the folder `foki/`.
+5. **App data:** update `meta/deals` with `deals/<slug>` (only if this vault uses deals, see "Deals" in your rules), `meta/numbers`, `meta/metrics` and `meta/waiting` if a new tool is the source for them. The app copies them into the folder `foki/`.
 6. **Links:** link each meeting and each decision with its company, and each company with its meetings.
 
 ## Rules for the notes
