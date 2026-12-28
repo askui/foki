@@ -115,7 +115,7 @@ Read `meta/suggest` again before you write. Keep `kind`, `ref`, `task`, `at`, `s
 ```
 
 - `obj` is the id of a new objective in `list`, the id of an objective in `meta/direction`, or `end` for the goal for 1 year.
-- `tile` is a number that the page Numbers shows already: `<section id>|<k of the tile>`. Then `from` and `rule` stay empty. If no tile fits, name the tool in `from` and write the rule into `rule`.
+- `tile` is a number that the page Numbers shows already: `<section id>|<k of the tile>`. Then `from` and `rule` stay empty. The tile must count exactly the same thing as the key result. If you are not sure, or if no tile fits, name the tool in `from` and write the rule into `rule`.
 - `now` starts with the number. If a source has no value yet, leave `now` empty and write the reason into `source`.
 - Use `note` for one sentence to {owner}, for example if the goal for 1 year is not possible with the numbers of today. If you have no good suggestion, leave `list` as it is and say why in `note`.
 - Set the card to `done` with a short `result`.
