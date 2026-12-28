@@ -176,6 +176,10 @@ If the workspace is a Git repository and you can use Git, commit your changes. D
 
 `meta/waiting` has the list of things that wait for another person. Each entry needs a `link` to the page where the user can act: the thread, the document or the message. For DocuSign it is `https://apps.docusign.com/send/documents/details/<full envelope id>`. Keep the `id` of an entry the same in each run. Never write `meta/waitoff`: the app keeps there what the user hides.
 
+- If a tool for signatures is connected, for example DocuSign, read all documents that are sent and not completed, at least of the last 6 months. Do not read only the new ones. Make one entry for each document that another person must sign. Write who signed already into `done`.
+- Remove an entry only if you checked in its source that it does not wait any more. If you cannot check it, keep it.
+- Set `private: true` for a document about one person, for example a contract or a bonus, and for a decision of the board. Write a neutral text without the subject, for example "Sam signs a personal agreement".
+
 A card with `src: "waiting"` asks you for a reminder. Its field `wait` is the `id` of an entry in `meta/waiting`. On other cards, `wait` is a number of days and does not mean a reminder.
 
 1. Read the entry and open its `link` or its card (`item`). Check that it still waits. If it does not, set the card to `done` and say so in `result`.
