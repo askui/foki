@@ -92,6 +92,8 @@ Open Settings, "Direction", or the tab "OKR" on Numbers. Press "Start the draft"
 A small "?" beside each word explains it with an example. "Let an agent draft it" writes only this part.
 
 - Each key result has the value of today, a target, a source and a rule for what counts.
+- If you add a suggestion that has no value yet, an agent measures it at once.
+- If you choose a number that may count something else, the key result says so and offers the better source.
 - You add, change or skip each suggestion. "Use all" takes all of them, and "Undo" takes them back. Nothing changes before you add it.
 - You can also ask for key results for one objective, or for a way to measure one key result.
 
