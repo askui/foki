@@ -13,8 +13,8 @@ import { HOME, writePrivate, launch } from './store.mjs';
 import { makeVaults, home } from './vaults.mjs'; import { makeNotes } from './notes.mjs';
 import { makeSender, SLACK } from './send.mjs';
 import { makeVault } from './vault.mjs'; import { makeFinder } from './find.mjs';
-import { makeServe } from './serve.mjs';
 import { makePhone } from './phone.mjs';
+import { makeServe } from './serve.mjs'; import { makeCode } from './code.mjs';
 import { sampleDocs, sampleResult } from './sample.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +26,7 @@ const inData = (...p) => path.join(vaults.data(), ...p), dbDir = () => inData('d
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 let config = vaults.load(), PORT = 4774; const loadConfig = () => vaults.load();
-const settings = makeSettings({ vaults, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.join(vaults.here(vaults.cur()?.id), 'mcp.json'), runs: () => config.runs, startSample, openVault, nextRun: c => nextRun(c), callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
+const settings = makeSettings({ vaults, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.join(vaults.here(vaults.cur()?.id), 'mcp.json'), runs: () => config.runs, startSample, openVault, nextRun: c => nextRun(c), code: () => code, callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
 function claudeCode() { const command = findCommand(config.agent.command); return /^claude(\.\w+)?$/.test(path.basename(command)) ? { command, cwd: fs.existsSync(workspace()) ? workspace() : HOME } : null; }
 function startSample() { const root = path.join(HOME, 'sample'), d = path.join(root, 'db'); fs.rmSync(root, { recursive: true, force: true }); for (const n of ['blobs', 'logs']) fs.mkdirSync(path.join(root, n), { recursive: true }); state.sample = {}; for (const [k, v] of Object.entries(sampleDocs())) { const f = path.join(d, k + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); } }
 const sender = makeSender({ claude: claudeCode, logFile: () => inData('sent.json') });
@@ -44,6 +44,7 @@ function mount() {
   if (!config.sample) for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING') { st.last_run.status = 'FAILED'; st.last_run.finished_at = new Date().toISOString(); release(st.last_run); } // the app was closed during a run
   // One watcher for the whole vault: the documents that an agent writes, and the notes of the person
   try { watcher = fs.watch(v.path, { recursive: true }, (_e, f) => { const rel = String(f || '').replace(/\\/g, '/'), p = rel.split('/'); if (p[0] === '.foki') { if (!config.sample && p[1] === 'db' && p.length === 4 && p[3].endsWith('.json')) changed(p[2]); } else touched(rel); }); watcher.on('error', () => { }); } catch { }
+  if (!running.has(CODE)) fs.rmSync(path.join(vaults.here(v.id), 'code'), { recursive: true, force: true }); // copies that a crash left
   finder.changed(); vault.changed();
 }
 const late = new Set(); let lateT = null; const touched = rel => { if (late.size < 200) late.add(rel); else { late.clear(); late.add(''); } clearTimeout(lateT); lateT = setTimeout(() => { const l = [...late]; late.clear(); for (const r of l) deals.touch(r); }, 300); lateT.unref?.(); };
@@ -124,15 +125,16 @@ async function fire(id, text, by) {
   const run = runById(id); if (!run) throw Object.assign(new Error('unknown run ' + id), { code: 'not_found' });
   if (running.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' });
   if (config.sample) return sampleRun(id, text);
+  const own = by === 'app' && id === DECIDE ? codeCards(text) : null; if (own?.now.length) { for (const x of own.now) code.add(x.id, x.card); text = own.text; if (!own.rest) { const r = /\bruns\/([\w-]+)/.exec(text)?.[1], d = r && readDoc('runs', r); if (d) writeDoc('runs', r, { ...d, status: 'done', step: '', finished: new Date().toISOString(), result: 'Foki changes the repository: ' + own.now.map(x => x.id).join(', ') + '.' }); return { session_id: 'code', status: 'RUNNING' }; } }
   if (!vaults.cur() || !vaults.alive()) throw Object.assign(vaults.gone(), { code: 'no_vault' }); let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(vaults.promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
-  running.set(id, null); try { if (id === FILL) text += fillText(); return await begin(run, prompt, text, by); } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
+  running.set(id, null); try { if (id === FILL) text += fillText(); const r = await begin(run, prompt, text, by); if (own) state.runs[id].last_run.mine = own.later; return r; } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
 }
 async function begin(run, prompt, text, by) {
   const id = run.id, m = settings.resolve(run.model || config.agent.model), mcp = await settings.forRun();
   const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = inData('logs', new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
   const mcpFile = path.join(os.tmpdir(), 'foki-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { temps.delete(clean); for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } };
-  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: vaults.data(), workspace: workspace(), owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
-  vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|today|now)\}/g, (x, k) => vars[k]);
+  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: vaults.data(), workspace: workspace(), owner: config.me?.name || 'the owner', repos: (config.repos || []).map(r => r.name).join(', ') || 'none', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
+  vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|repos|today|now)\}/g, (x, k) => vars[k]);
   const cwd = vars.workspace, api = m.format !== 'claude'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}) };
   if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }
   else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); const long = WIN && ok.join().length > 8000; if (ok.length && !long) args.push('--allowedTools', ok.join(',')); if (!args.includes('--settings')) { writePrivate(denyFile, JSON.stringify({ permissions: { ...(long ? { allow: ok } : {}), deny: [...await settings.denied().catch(() => []), ...guarded()] } })); args.push('--settings', denyFile); } }
@@ -155,9 +157,37 @@ async function stop(id) {
   if (!running.has(id)) return { stopped: false }; const child = running.get(id); if (!child) throw Object.assign(new Error('this run is starting'), { code: 'starting' });
   child.stopped = true; const end = new Promise(r => { child.once('exit', r); child.once('error', r); }); child.kill('SIGTERM'); const t = setTimeout(() => child.kill('SIGKILL'), 4000); await end; clearTimeout(t); return { stopped: true };
 }
-function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); if (id === FILL && status === 'SUCCEEDED') Object.assign(vs(), { done: vs().next || [], ok: lr.fired_at }); saveState(); if (status !== 'STOPPED') release(lr); } }
+function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); if (id === FILL && status === 'SUCCEEDED') Object.assign(vs(), { done: vs().next || [], ok: lr.fired_at }); const mine = lr.mine || {}; delete lr.mine; saveState(); if (status !== 'STOPPED') { codeAfter(mine); release(lr); } } }
 // A card must not stay on "running" after its agent ended. The person then decides what happens next.
-function release(lr) { for (const ref of lr.refs || []) try { const k = ref.split('/')[1], d = readDoc('items', k); if (d?.status === 'running') writeDoc('items', k, { ...d, status: 'failed', filed: false, at: new Date().toISOString(), result: 'The agent ended before it finished this. Check what is done already, then let an agent try again.' }); } catch (e) { console.error('[release]', ref, e.message); } }
+function release(lr) { for (const ref of lr.refs || []) try { const k = ref.split('/')[1], d = readDoc('items', k); if (d?.status === 'running' && !code.has(k)) writeDoc('items', k, { ...d, status: 'failed', filed: false, at: new Date().toISOString(), result: 'The agent ended before it finished this. Check what is done already, then let an agent try again.' }); } catch (e) { console.error('[release]', ref, e.message); } }
+// ---------- changes in a repository (code.mjs) ----------
+const DECIDE = 'run-decisions', CODE = 'code';
+const code = makeCode({
+  find: findCommand, folder: () => path.join(vaults.here(vaults.cur()?.id), 'code'), repos: () => config.repos || [], read: id => readDoc('items', id), write: (id, d) => writeDoc('items', id, d),
+  logFile: id => inData('logs', new Date().toISOString().replace(/[:.]/g, '-') + '_code_' + id + '.log'), taken: h => running.set(CODE, h), free: () => running.delete(CODE),
+  mark(id, log, status) { state.runs[CODE] = { last_run: { fired_at: new Date().toISOString(), session_id: CODE, finished_at: status === 'RUNNING' ? '' : new Date().toISOString(), status, log: path.basename(log || ''), refs: status === 'RUNNING' ? code.refs() : [] } }; saveState(); },
+  prompt({ id, card: c, repo, open, again }) { const v = { id, repo, owner: config.me?.name || 'the owner', today: new Date().toLocaleDateString('sv-SE'), readers: open ? 'Everybody on the internet can read the pull request.' : 'All people with access to the repository can read the pull request.', task: [c.title, c.after !== c.title && c.after, !open && c.why && 'Why:\n' + c.why, (c.draftEdited || c.draft) && 'Exact text:\n' + (c.draftEdited || c.draft), !open && c.memo && 'Notes:\n' + c.memo, (c.asked || []).length && 'Earlier notes of the owner:\n' + c.asked.map(a => '- ' + (a?.note || a?.text || a)).join('\n'), c.note && 'The last note of the owner. It is stronger than the text above:\n' + c.note, again && 'The files already hold your earlier change. Make only the new change of the last note.'].filter(Boolean).join('\n\n') }; return fs.readFileSync(path.join(ROOT, 'prompts', 'repository.md'), 'utf8').replace(/\{(id|repo|owner|today|readers|task)\}/g, (x, k) => v[k]); },
+  // For a public repository the agent does not get the reason and the notes of the card. They can be private, and the text of a pull request is public.
+  // The agent for the files: no tools, no shell, no settings of the repository, and not the vault.
+  async agent({ cwd, prompt, log, onChild }) {
+    const m = settings.resolve(runById(DECIDE)?.model || config.agent.model), api = m.format !== 'claude', id = Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), mcpFile = path.join(os.tmpdir(), 'foki-local-' + id + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { temps.delete(clean); for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } }; temps.add(clean);
+    const vars = { prompt, model: m.model, mcpConfig: mcpFile, db: cwd, data: cwd, workspace: cwd, owner: '', today: '', now: '' }; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}) };
+    if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }
+    else { writePrivate(mcpFile, '{"mcpServers":{}}'); if (/^claude(\.\w+)?$/.test(path.basename(command))) { writePrivate(denyFile, JSON.stringify({ permissions: { deny: ['Bash', 'PowerShell', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Edit(.github/**)', 'Edit(.claude/**)'] } })); args.push('--strict-mcp-config', '--setting-sources', 'user', '--tools', 'Read,Edit,Write,Glob,Grep', '--settings', denyFile); } }
+    const out = fs.openSync(log, 'a'); fs.writeSync(out, '# model ' + m.name + '\n# cwd ' + cwd + '\n\n');
+    try { return await new Promise((yes, no) => { const c = launch(command, args, { cwd, env, stdio: [api ? 'pipe' : 'ignore', out, out] }); onChild(c); const t = setTimeout(() => c.kill(), 36e5); if (api) { c.stdin.on('error', () => { }); c.stdin.end(JSON.stringify({ format: m.format, model: m.model, baseUrl: m.baseUrl, key: m.key, prompt, workspace: cwd, db: cwd, data: path.join(cwd, '..', 'none'), project: ROOT, servers: {}, allowed: {} })); } c.on('error', e => { clearTimeout(t); no(new Error('The agent did not start: ' + e.message)); }); c.on('exit', n => { clearTimeout(t); yes(n ?? 1); }); }); }
+    finally { clean(); try { fs.closeSync(out); } catch { } }
+  }
+});
+// The page names the cards that the person approved. The app takes the text of this moment. A task of the person can get its repository from the agent. If an agent adds one to its own card after the approval, the card comes back to the person.
+function codeCards(text) {
+  const now = [], later = {}; let rest = String(text); for (const id of new Set([...rest.matchAll(/\bitems\/([\w-]+)/g)].map(m => m[1]))) {
+    const d = readDoc('items', id); if (!d || d.kind === 'you' || d.taken) continue; const go = d.status === 'approved' || d.status === 'context' && !!d.pr;
+    if (go && d.repo) { now.push({ id, card: d }); rest = rest.replace(new RegExp('\\bitems/' + id + '\\b(, )?', 'g'), ''); } else if (go) later[id] = d;
+  }
+  rest = rest.replace(/, \. /, '. '); return { now, later, text: rest, rest: /\b(items|ideas|meta)\/[\w-]+/.test(rest) };
+}
+function codeAfter(mine) { for (const [id, card] of Object.entries(mine)) try { const d = readDoc('items', id); if (!d?.repo || !['approved', 'running'].includes(d.status)) continue; if (/^T-/.test(id)) code.add(id, { ...card, repo: d.repo }); else writeDoc('items', id, { ...d, status: 'open', sent: '', note: '', step: '', rev: (d.rev || 1) + 1, at: new Date().toISOString() }); } catch (e) { console.error('[code]', id, e.message); } }
 mount();
 // In the sample mode this takes the place of an agent: it only marks the cards.
 function sampleRun(id, text) {
@@ -189,7 +219,7 @@ setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r
 async function callTool(server, tool, args) {
   if (server === 'Runs') {
     if (tool === 'list_triggers') return { payload: { data: listRuns(), has_more: false } };
-    if (tool === 'stop_trigger') return { payload: await stop(args.trigger_id) };
+    if (tool === 'stop_trigger') return { payload: args.item ? { stopped: code.stop(String(args.item)) } : await stop(args.trigger_id) };
     if (tool === 'fire_trigger') return { payload: await fire(args.trigger_id, args.text || '', 'app') };
   }
   if (config.sample) { if (/^(Send|Slack)$/.test(server)) return { payload: server === 'Send' ? { id: 'sample', threadId: 'sample' } : '', content: [] }; throw Object.assign(new Error('The sample data uses no tools.'), { code: 'not_connected' }); }
@@ -245,7 +275,7 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       if (p.startsWith('/_blob/')) { const BLOBS = inData('blobs'), id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } const b = fs.readFileSync(path.join(BLOBS, id)), h = b.toString('latin1', 0, 8); type = h.startsWith('%PDF-') ? 'application/pdf' : h.startsWith('\x89PNG') ? 'image/png' : h.startsWith('\xff\xd8\xff') ? 'image/jpeg' : type.split(';')[0].trim().toLowerCase(); return send(res, 200, b, ...(SHOW.test(type) ? [type] : ['application/octet-stream', { 'content-disposition': 'attachment', 'content-security-policy': "sandbox; default-src 'none'" }])); }
       if (p === '/api/tool' && req.method === 'POST') { const { server: s, tool, args } = JSON.parse((await body(req)).toString('utf8')); if (s !== 'Runs' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can use a tool' }); try { return send(res, 200, await callTool(s, tool, args || {})); } catch (e) { return send(res, 200, { error: { code: e.code || 'unknown', message: e.message } }); } }
       if (p === '/api/tools') return send(res, 200, { servers: [{ server: 'Runs', tools: [{ name: 'fire_trigger' }, { name: 'stop_trigger' }, { name: 'list_triggers' }] }, ...[...new Set(Object.keys(config.tools).map(k => k.split('.')[0]))].map(s => ({ server: s, tools: [] }))] });
-      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'foki', version: VERSION, ready: !!config.ready, sample: !!config.sample, crm: settings.crm(), claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: vaults.folder(), vaultId: vaults.cur()?.id || '', vaults: vaults.all(), missing: !!vaults.cur() && !vaults.there(vaults.cur()), home: HOME, keys: config.keys || {}, pick: !!globalThis.fokiPick, currency: config.currency || 'EUR', vault: { sync: config.vaultSync !== false, auto: !!config.vaultAuto, ...vault.state(), ok: state.vault?.ok || '' }, runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
+      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'foki', version: VERSION, ready: !!config.ready, sample: !!config.sample, crm: settings.crm(), claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: vaults.folder(), vaultId: vaults.cur()?.id || '', vaults: vaults.all(), missing: !!vaults.cur() && !vaults.there(vaults.cur()), home: HOME, keys: config.keys || {}, pick: !!globalThis.fokiPick, currency: config.currency || 'EUR', repos: config.repos || [], vault: { sync: config.vaultSync !== false, auto: !!config.vaultAuto, ...vault.state(), ok: state.vault?.ok || '' }, runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
       if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; const lf = lr?.log && inData('logs', String(lr.log).split(/[\\/]/).pop()); return lf && fs.existsSync(lf) ? send(res, 200, fs.readFileSync(lf), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
       if (p.startsWith('/api/settings')) { // only the app itself, never another local page
         if (foreign) return send(res, 403, { error: 'only the app can change settings' });

@@ -54,6 +54,19 @@ The switch "Let agents act" turns on all functions of all tools, except the ones
 
 Email and invites from the app need Gmail and Google Calendar in your Claude account.
 
+## Website and code changes
+
+An agent can change files in a repository on GitHub, for example a text on your website. You get a pull request. Only you merge it.
+
+1. Install the GitHub command line `gh` and run `gh auth login` in a terminal. Foki uses this sign-in and stores no key.
+2. Open Settings, General, "Repositories" and add `owner/name`. If you want a check before each pull request, write its command, for example `npm ci && npm run build`. The check runs code of the repository on your computer.
+3. Write what you need, for example "Change the headline of the pricing page to ...", or approve a card of an agent.
+
+- **What happens:** Foki gets a fresh copy of the files. An agent edits only these files. Foki makes a branch, runs the check and opens the pull request. The link is on the card.
+- **The check fails, or the agent has a question:** nothing goes to GitHub, and the card tells you why. Write the answer and press "Try again".
+- **You want another change:** press "Something is wrong" on the card and write it. The change goes into the same pull request while it is open.
+- **What Foki never does:** it does not merge, it does not write to your main branch, and it refuses changes in `.github`.
+
 ## Your list
 
 Write a task in the field at the bottom and choose "I do it". Foki reads the day, the deadline and more from your words, in English and in German. Above the field you see what it understood. Press a part to keep it as normal text.

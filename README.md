@@ -159,6 +159,10 @@ The [guide](docs/guide.md) describes tools, goals, runs and files in detail.
 
 You can choose another model for each run. Runs start by a schedule, so look at the terms of your provider. For Claude, we recommend an API key. Tools of a Claude account, for example Gmail in Claude, work only through Claude Code.
 
+## Website and code
+
+An agent can change files in a repository on GitHub. It edits a copy and has no shell and no Git. Foki makes a branch, runs your check and opens the pull request. Nothing in Foki merges. See the [guide](docs/guide.md#website-and-code-changes).
+
 ## Tools
 
 You connect tools in Settings, "Tools". The page shows more than 30 known tools, for example Notion, Linear, GitHub, Gmail and Slack. You can also add your own MCP server with an address, a command or a JSON configuration.
