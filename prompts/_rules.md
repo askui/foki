@@ -53,6 +53,8 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `when`, `eve`, `time`, `rep`, `check`, `memo`, `tags`, `proj` | Only on tasks of {owner}: the day (`YYYY-MM-DD` or `someday`), this evening, the time of the reminder, the repeat, the steps, the notes of {owner}, tags and the project. `due` is the deadline. Read them, for example `memo` and `check`, if you do the task. Never change them |
 | `base`, `wait` | The app writes them for a task of a key result: the value at the start, and the days until {owner} checks the effect. Never change them |
 | `note` | What {owner} wrote |
+| `repo` | Only for a change of files in a repository: `owner/name` from this list: {repos}. See "Changes in a repository" |
+| `pr` | The app writes it: the pull request. Never change it |
 | `result` | What happened. Two to four sentences |
 | `link` | A link to the result, or `""` |
 | `sent`, `rev`, `at` | `""`, `1` and the time as ISO text for a new card |
@@ -70,8 +72,17 @@ Write short sentences. Write one point per line. A list item starts with "- ". U
 
 If the work of a card is to send a message, always make one of these cards, never a task with a text to copy. The app shows the button that sends only if the recipient is in these fields.
 
+### Changes in a repository
+
+Repositories in the settings of the app: {repos}. For a change of files in one of them, you never make a branch, a commit or a pull request, and you never change a file there with a tool. The app does it: another agent edits a copy, the app runs the check and opens the pull request. {owner} merges.
+
+- **A new proposal:** make a card with `type: "Website"` or `type: "Code"` and set `repo`. `after` says exactly what changes and on which page. Put new text word for word into `draft`. Make one card for each change. Do not write private data into `after` or `draft`, because it can go into the repository.
+- **A task of {owner}** (`T-<n>`) that needs such a change: set only `repo`, and leave `status: "approved"`. The app starts the work after your run. If you do not know which repository, set `failed` and ask in `result`.
+- **The repository is not in the list:** set `failed` and write that {owner} can add it in Settings, General.
+
 ## Work on the cards
 
+- An approved card with `repo`: the app does it. Do not work on it.
 - `approved`: set `status: "running"`, do exactly the action in `after` (with `act: "draft"` only the draft, see below), then set `status: "done"`, `filed: false` and write the `result`. If `draftEdited` exists, use this text and not `draft`.
 - A card with `type: "Suggest"`: follow "Suggestions for goals" below. If it has `setup: true`, follow "Learn the company".
 - `context`: {owner} asks for something. Read `note` and `asked` (all earlier notes of this card, they stay valid). Then decide:

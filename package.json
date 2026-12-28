@@ -16,7 +16,7 @@
     "start": "node server/server.mjs --open",
     "server": "node server/server.mjs",
     "app": "electron .",
-    "test": "node scripts/selftest.mjs",
+    "test": "node scripts/selftest.mjs && node scripts/test-code.mjs",
     "dist": "electron-builder --publish never"
   },
   "dependencies": { "@anthropic-ai/sdk": "^1.25.0", "@modelcontextprotocol/sdk": "^1.32.3" },
