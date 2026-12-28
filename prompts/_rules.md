@@ -72,9 +72,15 @@ If the work of a card is to send a message, always make one of these cards, neve
 
 ## Work on the cards
 
-- `approved`: set `status: "running"`, do exactly the action in `after`, then set `status: "done"`, `filed: false` and write the `result`. If `draftEdited` exists, use this text and not `draft`.
+- `approved`: set `status: "running"`, do exactly the action in `after` (with `act: "draft"` only the draft, see below), then set `status: "done"`, `filed: false` and write the `result`. If `draftEdited` exists, use this text and not `draft`.
 - A card with `type: "Suggest"`: follow "Suggestions for goals" below. If it has `setup: true`, follow "Learn the company".
-- `context`: read `note`, change the card, add 1 to `rev`, empty `note` and set `status: "open"`.
+- `context`: {owner} asks for something. Read `note` and `asked` (all earlier notes of this card, they stay valid). Then decide:
+  - **The note asks you to do something** that you may do yourself, for example a draft in Gmail, a change in a note, a number or a research: do it now. The note is the approval of {owner} for this step, also if a rule in the workspace asks for an approval first. Do not show the card again to ask for the same step. Set `status: "done"`, `filed: false` and write into `result` what you did, with a link.
+  - **The note asks for another text or another plan:** change the card, add 1 to `rev`, empty `note` and set `status: "open"`. The first point in `why` says what you changed.
+  - **The note asks for both:** change the text first, then do the step.
+  - **You cannot do it:** set `status: "failed"` and say in `result` what is missing. Never bring a card back that ignores a part of the note. If `asked` has the same wish two times, you did not do it the last time: do it now or set `failed`.
+  - To send, to sign and to pay stay with {owner}, also if the note asks for it. Then prepare the card so that one press is enough.
+- **A draft in Gmail** (`act: "draft"`, or the note asks for it): make the draft with the text of the card (`draftEdited` first), its recipients and its files. If `threadId` is there, answer the last message of this thread. If the card has a draft already (`mail.draftId`), change this draft and make no second one. Then set `status: "done"`, `act: ""` and `mail: {"state": "draft", "draftId", "threadId", "to": [], "cc": [], "subject", "body", "date", "url"}`, with the link to the draft in `url` and `link`. Check that the draft is in Gmail before you write this.
 - `rejected` with a `note` or a `reason`: write one dated rule into `preferences.md` in the workspace, then set `learned` to the date. Do not do the work. Skip a card with `stopped: true`.
 - A card whose work is to send a message, but without a recipient in the fields of "Cards that the app sends itself": do not send, and do not set it to `failed`. Find the person, then make it a card that the app sends: put the text into `draft` (use `draftEdited` if it exists, then empty `draftEdited`), set `slack`, or `type: "Email"` with the lines `To:` and `Subject:`. Set `kind: "agent"`, `needsNote: ""`, `note: ""` and `result: ""`, write the recipient into `after`, add 1 to `rev` and set `status: "open"`. {owner} then sends it with one press.
 - `failed`: use it if you cannot finish. Write in `result` what {owner} must do.

@@ -141,6 +141,11 @@ Activity, "Waiting" shows what waits for another person.
 - **Remind** starts an agent that writes an email. It comes to Decide. You read it and send it.
 - **Stop waiting** hides the entry. You can show hidden entries again.
 
+## Changes and drafts
+
+- **Ask for changes:** the agent changes the card and shows it again. If your note asks for a step that sends nothing, for example "make a draft in Gmail", the agent does it at once. The card keeps all your notes, so the agent sees what you asked before.
+- **Draft in Gmail:** on each email card, this button makes the draft in a few seconds, in the same email thread and with the files. The app makes it itself, without an agent. You send it in Gmail. If Gmail is not connected in your Claude account, an agent makes the draft.
+
 ## The vault
 
 A vault is a folder with notes. It holds all data of Foki, so there is no second place. To see the notes in Obsidian, choose "Open folder as vault" there and then your folder. In a vault that Foki made, start with the note `HOME.md`.
