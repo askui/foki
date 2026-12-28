@@ -115,7 +115,7 @@ The installers are not signed with a developer certificate yet. This is the reas
 | Page | Content |
 |---|---|
 | **Decide** | All proposals, one card at a time |
-| **List** | Your to-dos and the results of agents. Write "Call Dana tomorrow 15:00", and Foki reads the day, deadlines, repeats, steps, tags and projects. |
+| **List** | Your to-dos and the results of agents. Write "Call Dana tomorrow 15:00", and Foki reads the day, deadlines, repeats, subtasks, tags and projects. |
 | **Deals** | A small sales board. It shows when a CRM is connected, and an agent keeps it equal with your CRM. You choose its name and its stages. |
 | **Numbers** | Your numbers with small charts, customers, marketing, a profit and loss table, your team and your OKRs. Press a number to see its source. |
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |

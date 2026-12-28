@@ -8,6 +8,7 @@ import UIKit
     @Published private(set) var near = false
     @Published private(set) var busy = false
     @Published private(set) var last: Change?      // "Undo" shows for this one
+    private var before: Change?                    // the change that "last" replaced: "Undo" brings it back
     @Published var message = ""
     private var door: Door?, wait: Date = .distantPast, timer: Task<Void, Never>?
     static let undo: TimeInterval = 6
@@ -86,14 +87,21 @@ import UIKit
     }
 
     func decide(_ x: Card, _ act: String, note: String = "") { add(Change(vault: saved.state?.vault.id ?? "", act: act, item: x.id, title: x.title, note: note, at: x.at, rev: x.rev)) }
-    func edit(_ x: Job, text: String, when: String, due: String) { let c = saved.edit(x, text: text, when: when, due: due); last = c; wait = Date().addingTimeInterval(Self.undo); write() }
+    /// "x" is the task with its new text, day, deadline, priority and subtasks.
+    func edit(_ x: Job) { before = saved.queue.last { $0.act == "edit" && $0.item == x.id }; last = saved.edit(x, text: x.title, when: x.when, due: x.due); wait = Date().addingTimeInterval(Self.undo); write() }
     /// A new task that still waits on the phone
-    func change(_ c: Change, _ f: (inout Change) -> Void) { saved.change(c.id, f); if last?.id == c.id { last = nil }; write() }
+    func change(_ c: Change, _ f: (inout Change) -> Void) { before = saved.queue.first { $0.id == c.id }; saved.change(c.id, f); last = saved.queue.first { $0.id == c.id }; wait = Date().addingTimeInterval(Self.undo); write() }
+    /// One way to change a line of the list, on the computer or still on the phone
+    func set(_ e: Entry, _ f: (inout Job) -> Void) { var j = e.job; f(&j); guard j != e.job else { return }; if let c = e.new { change(c) { if j.title != e.job.title { $0.text = j.title + (j.memo.isEmpty ? "" : "\n" + j.memo); $0.title = String(j.title.prefix(60)) }; $0.when = j.when; $0.due = j.due; $0.high = j.high; $0.check = j.check } } else { edit(j) } }
+    func finish(_ e: Entry) { if let c = e.new { change(c) { $0.done = true } } else { finish(e.job) } }
+    func delete(_ e: Entry) { if let c = e.new { change(c) { $0.gone = true } } else { add(Change(vault: saved.state?.vault.id ?? "", act: "delete", item: e.job.id, title: e.job.title, at: e.job.at, rev: e.job.rev)) } }
+    /// An old Foki on the computer has no subtasks for the phone.
+    var rich: Bool { (saved.state?.tasks ?? []).allSatisfy { $0.check != nil } }
     func measure(_ k: KeyResult, _ text: String) { saved.queue.removeAll { $0.act == "measure" && $0.item == k.id }; add(Change(vault: saved.state?.vault.id ?? "", act: "measure", item: k.id, title: k.name, text: text, when: Day.today)) }
     func finish(_ x: Job) { add(Change(vault: saved.state?.vault.id ?? "", act: "finish", item: x.id, title: x.title, at: x.at, rev: x.rev)) }
     func write(_ text: String, agent: Bool, goal: String? = nil) { add(Change(vault: saved.state?.vault.id ?? "", act: "add", title: String(text.prefix(60)), text: text, who: agent ? "agent" : "me", goal: goal)) }
-    private func add(_ c: Change) { saved.queue.append(c); last = c; wait = Date().addingTimeInterval(Self.undo); write() }
-    func undo() { guard let c = last else { return }; saved.queue.removeAll { $0.id == c.id }; last = nil; write() }
+    private func add(_ c: Change) { before = nil; saved.queue.append(c); last = c; wait = Date().addingTimeInterval(Self.undo); write() }
+    func undo() { guard let c = last else { return }; if let b = before, b.id == c.id { saved.change(b.id) { let n = $0.n; $0 = b; $0.n = n } } else { saved.queue.removeAll { $0.id == c.id }; if let b = before { saved.queue.append(b) } }; last = nil; before = nil; write() }
     private func write() { do { try Disk.save(saved) } catch { message = "The phone could not save this. Check its free storage." } }
 
     /// One notification for each task with a day and a time. A private task does not show its title.

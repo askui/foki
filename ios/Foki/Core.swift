@@ -14,10 +14,15 @@ struct Card: Codable, Hashable, Identifiable {
     var at: String
     var rev: Int
     var mail: Bool? // the phone can ask for a draft in Gmail
+    var trail: Fact?, from: Fact? // why the card is back, and what it follows from
 }
 struct Figure: Codable, Hashable { var k, v, s, at: String }
 struct Figures: Codable, Hashable, Identifiable { var id, title: String; var rows: [Figure] }
-struct Job: Codable, Hashable, Identifiable { var id, title, memo, when, time, due: String; var repeats, `private`: Bool; var at: String; var rev: Int }
+struct Step: Codable, Hashable { var t: String; var on: Bool }
+struct Job: Codable, Hashable, Identifiable {
+    var id, title, memo, when, time, due: String; var repeats, `private`: Bool; var at: String; var rev: Int
+    var eve: Bool?, high: Bool?, check: [Step]?   // this evening, high priority, subtasks. An old Foki on the computer does not send them
+}
 struct Point: Codable, Hashable { var date: String; var value: Double }
 struct Work: Codable, Hashable, Identifiable { var id, title, state: String }
 struct KeyResult: Codable, Hashable, Identifiable {
@@ -39,8 +44,10 @@ struct Change: Codable, Hashable, Identifiable {
     var item = "", title = "", note = "", text = "", who = "", at = ""
     var rev = 1
     var when: String?, due: String?, goal: String?   // of a task
+    var high: Bool?, check: [Step]?
     var done: Bool?, gone: Bool?, n: Int?            // a new task that changed again before the computer had it. "n" counts these changes
 }
+extension Change { var lines: [String] { text.components(separatedBy: "\n") } }
 struct Outcome: Codable { var id: String; var ok: Bool; var error: String; var item: String?; var n: Int?; var later: Bool? }
 struct Answer: Codable { var results: [Outcome]; var state: Snapshot; var cloud: String? }
 struct Welcome: Codable { var token: String; var state: Snapshot }
@@ -118,16 +125,22 @@ struct Saved: Codable {
     var cards: [Card] { let gone = Set(mine.map(\.item)); return (state?.cards ?? []).filter { !gone.contains($0.id) }.sorted { ($0.order, $0.at) < ($1.order, $1.at) } }
     var tasks: [Job] {
         let gone = Set(mine.filter { $0.act != "edit" }.map(\.item)), new = Dictionary(mine.filter { $0.act == "edit" }.map { ($0.item, $0) }, uniquingKeysWith: { _, b in b })
-        return (state?.tasks ?? []).filter { !gone.contains($0.id) }.map { x in guard let c = new[x.id] else { return x }; var j = x; j.title = c.text; j.when = c.when ?? ""; j.due = c.due ?? ""; if j.when.count != 10 { j.time = "" }; return j }.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
+        return (state?.tasks ?? []).filter { !gone.contains($0.id) }.map { x in guard let c = new[x.id] else { return x }; var j = x; j.title = c.text; j.when = c.when ?? ""; j.due = c.due ?? ""; if j.when != x.when { j.eve = false }; if j.when.count != 10 { j.time = "" }; j.high = c.high ?? j.high; j.check = c.check ?? j.check; return j }.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
     }
     var added: [Change] { mine.filter { $0.act == "add" && $0.done != true && $0.gone != true } }
+    /// All open tasks of the person in the parts of the list. A part without a task is not there.
+    func parts(_ today: String = Day.today) -> [Part] {
+        let all = tasks.map { Entry(job: $0) } + added.filter { $0.who != "agent" }.map { c in Entry(job: Job(id: c.id, title: c.lines.first ?? c.title, memo: c.lines.dropFirst().joined(separator: "\n"), when: c.when ?? "", time: "", due: c.due ?? "", repeats: false, private: false, at: "9", rev: 1, eve: false, high: c.high ?? false, check: c.check ?? []), new: c) }
+        func key(_ j: Job, _ k: Part.Kind) -> [String] { [k == .later ? j.when : !j.due.isEmpty && j.due <= today ? j.due : "9", j.time.isEmpty ? "99" : j.time, j.high == true ? "0" : "1", j.due.isEmpty ? "9" : j.due, j.at] }
+        return Part.Kind.allCases.compactMap { k in let l = all.filter { $0.job.part(today) == k }.sorted { key($0.job, k).lexicographicallyPrecedes(key($1.job, k)) }; return l.isEmpty ? nil : Part(id: k, list: l) }
+    }
     /// The key result with the number that the person entered on the phone.
     func number(_ k: KeyResult) -> KeyResult { guard let c = mine.last(where: { $0.act == "measure" && $0.item == k.id }) else { return k }; var x = k; x.value = c.text; x.date = c.when; x.share = nil; return x }
 
     /// A task that the computer has: only the last version of a change waits.
-    mutating func edit(_ x: Job, text: String, when: String, due: String) -> Change {
-        let base = state?.tasks.first { $0.id == x.id } ?? x; queue.removeAll { $0.act == "edit" && $0.item == x.id }
-        let c = Change(vault: vault, act: "edit", item: x.id, title: x.title, text: text, at: base.at, rev: base.rev, when: when, due: due); queue.append(c); return c
+    mutating func edit(_ x: Job, text: String, when: String, due: String, high: Bool? = nil, check: [Step]? = nil) -> Change {
+        queue.removeAll { $0.act == "edit" && $0.item == x.id }
+        let c = Change(vault: vault, act: "edit", item: x.id, title: x.title, text: text, at: x.at, rev: x.rev, when: when, due: due, high: high ?? x.high, check: check ?? x.check); queue.append(c); return c
     }
     /// A task that the computer does not have yet.
     mutating func change(_ id: String, _ f: (inout Change) -> Void) { guard let i = queue.firstIndex(where: { $0.id == id }) else { return }; f(&queue[i]); queue[i].n = (queue[i].n ?? 0) + 1 }
@@ -142,7 +155,7 @@ struct Saved: Codable {
             guard let o = r[c.id], o.later != true else { return c }
             // The person changed the new task again while it was on its way. The rest follows as a change of the task that the computer has now.
             guard c.act == "add", o.ok, (c.n ?? 0) > (o.n ?? 0), let x = a.state.tasks.first(where: { $0.id == o.item }) else { return nil }
-            return Change(vault: c.vault, act: c.done == true || c.gone == true ? "finish" : "edit", item: x.id, title: c.title, text: c.text.split(separator: "\n").first.map(String.init) ?? x.title, at: x.at, rev: x.rev, when: c.when ?? "", due: c.due ?? "")
+            return Change(vault: c.vault, act: c.gone == true ? "delete" : c.done == true ? "finish" : "edit", item: x.id, title: c.title, text: c.text.split(separator: "\n").first.map(String.init) ?? x.title, at: x.at, rev: x.rev, when: c.when ?? "", due: c.due ?? "", high: c.high, check: c.check)
         }
         return no
     }
@@ -187,12 +200,30 @@ struct Box {
     func clear() { try? FileManager.default.removeItem(at: folder) }
 }
 extension Card { var order: Int { state == "finished" ? 4 : state == "stuck" ? 3 : !due.isEmpty && due <= Day.today ? 0 : rank <= 1 ? 1 : 2 } }
-extension Job { var day: String { when == "someday" ? "9999" : !when.isEmpty ? when : !due.isEmpty ? due : "9998" } }
+extension Job {
+    var day: String { when == "someday" ? "9999" : !when.isEmpty ? when : !due.isEmpty ? due : "9998" }
+    /// The part of the list. The page on the computer has the same rules (tIn, lMe): change both.
+    func part(_ today: String) -> Part.Kind {
+        let k: Part.Kind = !due.isEmpty && due <= today ? .today : when == "someday" ? .someday : when.isEmpty ? .any : when > today ? .later : eve == true && when == today ? .evening : .today
+        return high == true && k != .later && k != .someday ? .high : k
+    }
+}
+/// One line of the list: a task of the computer, or a new one that still waits on the phone.
+struct Entry: Hashable, Identifiable { var job: Job; var new: Change?; var id: String { job.id } }
+struct Part: Hashable, Identifiable {
+    enum Kind: String, CaseIterable { case high = "High priority", today = "Today", evening = "This evening", any = "Any time", later = "Upcoming", someday = "Someday" }
+    var id: Kind, list: [Entry]
+}
 enum Day {
     private static var f: DateFormatter { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f }
     static var today: String { text(Date()) }
     static func text(_ d: Date) -> String { f.string(from: d) }
     static func date(_ s: String) -> Date? { f.date(from: s) }
+    /// "Today", "Tomorrow", "Friday" or "3 Mar"
+    static func name(_ s: String, _ today: String = Day.today) -> String {
+        guard let d = date(s), let t = date(today) else { return s }; let n = Calendar.current.dateComponents([.day], from: t, to: d).day ?? 0, f = DateFormatter(); f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = n > 1 && n < 7 ? "EEEE" : s.prefix(4) == today.prefix(4) || abs(n) < 200 ? "d MMM" : "d MMM yyyy"; return n == 0 ? "Today" : n == 1 ? "Tomorrow" : n == -1 ? "Yesterday" : f.string(from: d)
+    }
 }
 
 /// The file of the copy. iOS encrypts it while the phone is locked, and no backup takes it.

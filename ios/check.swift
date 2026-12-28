@@ -44,6 +44,19 @@ let (o2, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queu
 let t2 = s.tasks.first { $0.id == "T-1" }!, e1 = s.edit(t2, text: "Third", when: "", due: ""), _: (Answer, String) = try await door.post("/sync", Ask(changes: [e1]), to: c) // the answer is lost
 _ = s.edit(s.tasks.first { $0.id == "T-1" }!, text: "Fourth", when: "", due: ""); let (o3, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("a lost answer does not block the next change", s.take(o3).isEmpty && s.state?.tasks.first { $0.id == "T-1" }?.title == "Fourth")
 
+// parts, subtasks, delete
+s.queue.removeAll(); let day = "2027-01-10"
+func j(_ id: String, _ when: String, _ due: String = "", high: Bool = false, eve: Bool = false) -> Job { Job(id: id, title: id, memo: "", when: when, time: "", due: due, repeats: false, private: false, at: "2027" + id, rev: 1, eve: eve, high: high, check: []) }
+var p = Saved(state: s.state); p.state!.tasks = [j("a", ""), j("b", day), j("c", "2027-01-12", high: true), j("d", "someday", high: true), j("e", "", high: true), j("f", "2027-01-11"), j("g", "", "2027-01-08"), j("h", day, eve: true), j("i", "2027-01-20", day)]
+p.queue = [Change(vault: v, act: "add", title: "n", text: "n\nmore", who: "me", high: true), Change(vault: v, act: "add", title: "agent", text: "agent", who: "agent")]
+let shown = p.parts(day).map { ($0.id.rawValue + ":" + $0.list.map(\.job.title).joined()) }; ok("the list has parts like the page: \(shown)", shown == ["High priority:en", "Today:gib", "This evening:h", "Any time:a", "Upcoming:fc", "Someday:d"])
+ok("a new task keeps its note", p.parts(day)[0].list[1].job.memo == "more"); ok("a day has a name", Day.name("2027-01-11", day) == "Tomorrow" && Day.name("2027-01-12", day) == "Tuesday" && Day.name("2027-02-03", day) == "3 Feb")
+let st = s.tasks.first { $0.id == "T-1" }!; _ = s.edit(st, text: st.title, when: st.when, due: st.due, high: true, check: [Step(t: "One", on: false), Step(t: "Two", on: true)])
+let (q1, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("subtasks and priority arrive", s.take(q1).isEmpty && s.state?.tasks.first { $0.id == "T-1" }?.check?.map(\.on) == [false, true] && s.state?.tasks.first { $0.id == "T-1" }?.high == true)
+s.queue = [Change(vault: v, act: "add", title: "Gone", text: "Gone", who: "me", check: [Step(t: "Sub", on: false)])]; let g0 = s.queue; s.change(g0[0].id) { $0.gone = true }
+let (q2, _): (Answer, String) = try await door.post("/sync", Ask(changes: g0), to: c); let had = q2.state.tasks.first { $0.title == "Gone" }?.check?.count == 1; _ = s.take(q2); let del = s.queue.map(\.act) == ["delete"], (q3, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c)
+ok("a new task that is deleted on its way is gone on the computer too", had && del && s.take(q3).isEmpty && !s.tasks.contains { $0.title == "Gone" }); s.queue = [Change(vault: "other", act: "add", title: "Other", text: "Other", who: "me")]
+
 // over iCloud Drive: here a normal folder
 let docs = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("Foki"), box = Box(token: c.token, documents: docs)
 func wait(_ f: () -> Bool) async -> Bool { for _ in 0..<60 { if f() { return true }; try? await Task.sleep(for: .milliseconds(300)) }; return false }

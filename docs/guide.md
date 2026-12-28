@@ -78,16 +78,25 @@ Write a task in the field at the bottom and choose "I do it". Foki reads the day
 | Pay the rent every month on the 1st | A task that comes again |
 | Read the report this evening | Today, in the part "This evening" |
 | Learn to sail someday | A task in "Someday", out of the way |
-| Shopping: milk, bread, eggs | A task with 3 steps |
+| Shopping: milk, bread, eggs | A task with 3 subtasks |
 | Print the poster #marketing +Fair | A tag and a project |
 
 ![The list with the parts Today, Any time, Upcoming and Someday](list.png)
 
-- The list shows Today, This evening, Any time, Upcoming and Someday. A part shows only if it has a task. The number in the sidebar counts only work that you can do now.
+- The list shows High priority, Today, This evening, Any time, Upcoming and Someday. A task with a high priority for a later day stays in Upcoming until its day. A part shows only if it has a task. The number in the sidebar counts only work that you can do now.
 - A task with a deadline comes to Today on the day of its deadline.
-- Open a task to see its details: notes, day, deadline, repeat, steps, tags and project. Foki saves each change at once.
+- Open a task to see its details: notes, priority, day, deadline, repeat, subtasks, tags and project. Foki saves each change at once.
+- "Delete" takes a task off the list. It stays under Results, "Filed and older", and "Put it back" opens it again.
 - "Done" on a repeated task makes the next one. "Undo" takes both back.
 - Reminders work while Foki is open.
+
+## Cards that belong together
+
+An agent sometimes finishes one task and prepares the next step as a new card. Foki links the two:
+
+- The new card says "Follows from your task" and has a link to the first one. The finished task leaves Decide, because the new card is its next step. You find it in the List under Results, "Filed and older".
+- A card that comes back says why: "Result" with the day of your approval, "Version 2" with the change that you asked for, or "Not finished" if the agent needs you.
+- If one task leads to several cards, each card has the same link.
 
 ## Objectives and key results
 
@@ -172,7 +181,8 @@ With a free Apple account the app stops after 7 days. Then press Run again. With
 **Connect it.** In Foki on the computer, open Settings, General, and press "Connect a phone". Scan the code with the app. Allow "Local Network" on the phone. If macOS asks about incoming connections for Foki, allow them.
 
 - **Same network:** the phone talks to your computer directly and encrypted, in the same private network. All other devices stay blocked.
-- **Offline:** the phone keeps a copy. You can decide, write tasks, change their text, day and deadline, finish them, and enter the number of a goal. The changes wait on the phone.
+- **Offline:** the phone keeps a copy. You can decide, write tasks, change them, finish or delete them, and enter the number of a goal. The changes wait on the phone.
+- **To do:** the same parts as on the computer. Press a task to change its text, subtasks, priority, day and deadline. Swipe it left to delete it, right to give it a high priority, or hold it for more. "Undo" shows at the top for 6 seconds.
 - **On the go, over iCloud:** in the app, open Phone and turn on "Sync over iCloud". Choose your vault, if it is in iCloud Drive, or choose "iCloud Drive" itself. Press "Open". Then open the app one time in the same Wi-Fi as your computer. From then on, the phone and the computer leave encrypted files there: in a vault in the hidden folder `.foki/phone`, else in a folder "Foki". Only these two can read them. Your computer must be on, with Foki open, to take the changes. If it is off, they wait. macOS can ask if Foki may use iCloud Drive: allow it.
 - **Goals:** press a key result to see its progress, its source and the work for it.
 - **Changed cards:** if a card changed on the computer in the meantime, your decision does not count and the card comes back.
