@@ -95,6 +95,7 @@ A small "?" beside each word explains it with an example. "Let an agent draft it
 - If you add a suggestion that has no value yet, an agent measures it at once.
 - If you choose a number that may count something else, the key result says so and offers the better source.
 - You add, change or skip each suggestion. "Use all" takes all of them, and "Undo" takes them back. Nothing changes before you add it.
+- "Suggest objectives" asks an agent for new objectives with key results. It uses your vault, your numbers, earlier results and all connected tools, and it names the facts behind each one.
 - You can also ask for key results for one objective, or for a way to measure one key result.
 
 Each key result shows its progress. If a number is missing, press "Measure it" and choose a way:
