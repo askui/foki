@@ -5,7 +5,7 @@ If the message at the end names a part, do only that part.
 Save the result of each step before you start the next one. A run can stop, and then the finished steps stay.
 
 1. **What is new:** read the notes that changed in the vault since the last run. Then read what is new since the last run in the connected tools, for example emails, calendar, messages, issues and CRM. Use only tools that are connected. If a tool is missing, skip it.
-2. **Deals:** if {owner} uses deals (`noDeals` in `meta/company` is not true), update `meta/deals` and `deals/<slug>` from the connected CRM, the emails and the calendar. If the vault has notes with `type: deal`, update these notes and not the index. If it has none, take all open deals from the CRM first and save the index at once. Then add the details. Only read in this step: change nothing in the CRM.
+2. **Deals:** only if this vault uses deals (see "Deals" in your rules), update `meta/deals` and `deals/<slug>` from the connected CRM, the emails and the calendar. If the vault has notes with `type: deal`, update these notes and not the index. If it has none, take all open deals from the CRM first and save the index at once. Then add the details. Only read in this step: change nothing in the CRM.
 3. **Cards:** make a card for each thing that {owner} must decide. Make at most 7 new cards. The best cards come first. Read `meta/direction` and `preferences.md` first. Start from the vision and the key results: prefer work that moves a key result, and set `goalProposed` on each card.
 4. **Waiting:** update `meta/waiting`.
 5. **Numbers:** update `meta/numbers` and `meta/metrics` from the connected tools. Do not touch a number without a source.

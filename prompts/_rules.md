@@ -50,6 +50,7 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `goalProposed` | The id of the key result in `meta/direction` that this work moves, or `none`. Set it on each new card. If a task has no `goal` and no `goalProposed`, set it when you start the work. If you are not sure, use `none` |
 | `goal` | The key result that {owner} chose. Never change it |
 | `taken` | `true`: {owner} does this work. Do not work on it, do not change it, and make no second card for it |
+| `when`, `eve`, `time`, `rep`, `check`, `memo`, `tags`, `proj` | Only on tasks of {owner}: the day (`YYYY-MM-DD` or `someday`), this evening, the time of the reminder, the repeat, the steps, the notes of {owner}, tags and the project. `due` is the deadline. Read them, for example `memo` and `check`, if you do the task. Never change them |
 | `base`, `wait` | The app writes them for a task of a key result: the value at the start, and the days until {owner} checks the effect. Never change them |
 | `note` | What {owner} wrote |
 | `result` | What happened. Two to four sentences |
@@ -83,7 +84,7 @@ If the work of a card is to send a message, always make one of these cards, neve
 
 - `ideas/<id>`: an idea of {owner} with `status: "new"`. Check it and make one card from it. If `ask` is true, propose up to 3 cards of your own. Then set `status: "done"` and write a `result`.
 - `runs/<id>`: the document of a run. The message at the end names yours. Write your current step into `step`. At the end set `status: "done"`, `finished` (ISO time), `step: ""` and one sentence into `result`. Put a longer report as Markdown into `report`.
-- `meta/direction`: end goal, objectives, key results (`goals`), vision and what you must never propose (`avoid`). Read it before you propose something. Only {owner} changes it. `goals[].src` says how a key result is measured: with `hand`, {owner} enters it, so leave it alone. With `agent`, measure it as `rule` says, from the tool in `from`, and write it to `meta/metrics`.
+- `meta/direction`: the vision (`vision`), the goals for 10 years (`y10`), 5 years (`y5`) and 1 year (`end`), objectives, key results (`goals`) and what you must never propose (`avoid`). Plan with the goal for 1 year. Use the other goals to check the direction. Read it before you propose something. Only {owner} changes it. `goals[].src` says how a key result is measured: with `hand`, {owner} enters it, so leave it alone. With `agent`, measure it as `rule` says, from the tool in `from`, and write it to `meta/metrics`.
 - `meta/company`: what the company does (`name`, `what`, `customers`) and the stages of its sales. Read it before you propose something. Only the app writes it.
 - `meta/metrics`: `{"now": {"<key result id>": {"value", "date", "source"}}, "hist": {"<id>": [{"date", "value"}]}}`. For key results without a `tile`.
 - `meta/numbers`: the page "Numbers". `{"date", "sections": [{"id", "title", "summary": [{"k", "v"}], "blocks": []}]}`. Blocks: `{"type": "tiles", "items": [{"k", "v", "s"}]}`, `{"type": "chart", "kind": "bar|line|stack", "title", "unit", "x": [], "series": [{"name", "values": []}]}`, `{"type": "table", "title", "cols", "rows", "num"}`, `{"type": "bars", "title", "rows": [{"k", "v"}]}`, `{"type": "pnl", "title", "year", "x": ["2027-01"], "rows": [{"k", "v": [], "y", "sum"}]}`, `{"type": "note", "text"}`. Name the source of each number in `s`.
@@ -92,28 +93,30 @@ If the work of a card is to send a message, always make one of these cards, neve
 
 ## Suggestions for goals
 
-A card with `type: "Suggest"` asks you for objectives, key results or a way to measure. Write them only into `meta/suggest`. Never write `meta/direction`: {owner} adds the good ones in the app.
+A card with `type: "Suggest"` asks you for a vision, goals, objectives, key results or a way to measure. Write them only into `meta/suggest`. Never write `meta/direction`: {owner} adds the good ones in the app.
 
-1. Read `meta/direction` (vision, end goal, objectives, key results, `avoid`), `meta/metrics`, `meta/numbers` and `meta/suggest`. Read notes about the strategy in the workspace, if there are any.
-2. Suggest at most 3 objectives. An objective is one sentence that says what {owner} wants to reach. It has 1 or 2 key results.
-3. Each key result must be a number that a connected tool or the page Numbers can give. Check this: get the value of today. If you cannot get it, look for a better number. Do not suggest a number that nobody can measure.
-4. Set the target from real data: the value of today, its trend and the end goal. Say in `why` how you got it. Never estimate the value of today.
-5. Do not repeat a goal that exists, a point in `avoid` or a text in `skipped`.
+1. Read `meta/direction` (vision, goals, objectives, key results, `avoid`), `meta/metrics`, `meta/numbers` and `meta/suggest`. Read notes about the strategy in the workspace, if there are any.
+2. If the card asks for a part of the direction, draft it as `kind: "text"`. `part` is `vision`, `y10` (10 years), `y5` (5 years) or `end` (1 year). Use the words of {owner} from the vault, the website and the documents. The vision is one sentence about the change that the company wants to make, without a date and a number. A goal is one sentence. The goal for 1 year has a number and a date, and it starts from the value of today. The 3 goals must fit together. Say in `why` where it comes from. Draft no part that has a text already, except if the card names this part. If you find no facts for a part, leave it out and say in `note` what is missing.
+3. Suggest at most 3 objectives, if the card asks for them. An objective is one sentence that says what {owner} wants to reach. It has 1 or 2 key results.
+4. Each key result must be a number that a connected tool or the page Numbers can give. Check this: get the value of today. If you cannot get it, look for a better number. Do not suggest a number that nobody can measure.
+5. Set the target from real data: the value of today, its trend and the goal for 1 year. Say in `why` how you got it. Never estimate the value of today.
+6. Do not repeat a goal that exists, a point in `avoid` or a text in `skipped`.
 
 Read `meta/suggest` again before you write. Keep `kind`, `ref`, `task`, `at`, `skipped` and the entries that are in `list`. Add your entries to `list`, then set `state` to `ready`:
 
 ```json
 {"state": "ready", "note": "", "list": [
+  {"id": "s0", "kind": "text", "part": "y5", "text": "1,000 warehouses use our robots.", "why": "The strategy note of 2026 names this number."},
   {"id": "s1", "kind": "objective", "text": "New customers start without help", "detail": "", "by": "2027-03-31", "why": "One or two short sentences"},
   {"id": "s2", "kind": "kr", "obj": "s1", "name": "New customers that started alone, per month", "target": "4", "by": "2027-03-31", "why": "", "now": "1", "date": "2026-12-26", "source": "Calendar, visits to customers since 1 December", "tile": "", "from": "Google Calendar", "rule": "Count new customers without a visit in the first 30 days."},
   {"id": "s3", "kind": "measure", "goal": "<id of the key result>", "now": "", "date": "", "source": "", "tile": "", "from": "", "rule": "", "why": ""}
 ]}
 ```
 
-- `obj` is the id of a new objective in `list`, the id of an objective in `meta/direction`, or `end` for the end goal.
+- `obj` is the id of a new objective in `list`, the id of an objective in `meta/direction`, or `end` for the goal for 1 year.
 - `tile` is a number that the page Numbers shows already: `<section id>|<k of the tile>`. Then `from` and `rule` stay empty. If no tile fits, name the tool in `from` and write the rule into `rule`.
 - `now` starts with the number. If a source has no value yet, leave `now` empty and write the reason into `source`.
-- Use `note` for one sentence to {owner}, for example if the end goal is not possible with the numbers of today. If you have no good suggestion, leave `list` as it is and say why in `note`.
+- Use `note` for one sentence to {owner}, for example if the goal for 1 year is not possible with the numbers of today. If you have no good suggestion, leave `list` as it is and say why in `note`.
 - Set the card to `done` with a short `result`.
 
 ## Learn the company
@@ -137,7 +140,7 @@ A card with `setup: true` asks you to learn how the company works and to suggest
 ]}
 ```
 
-- `stages`: at most one. Take the stages from the CRM in their order, without the closed ones. `label` is the word of the company for this page, for example "Projects" or "Clients". If the company has no sales process, write `{"id", "kind": "stages", "hide": true, "why"}`.
+- `stages`: at most one. Take the stages from the CRM in their order, without the closed ones. `label` is the word of the company for this page, for example "Projects" or "Clients". If the company has no sales process, write no `stages`. The page shows only after {owner} adds it, or if the vault has deals.
 - `run`: at most 4. Suggest only work that you saw at least two times. The `text` must name the tools and say when to make a card. `cron` has 5 fields. Use `use` only for `run-daily` and `run-weekly`.
 - `task`: at most 5. Each one solves something that you found in a tool. If the folders of the workspace do not fit the company, one task can propose a better structure. This task moves no file before the approval.
 - `tool`: at most 3 tools that the company uses and that are not connected.
@@ -148,13 +151,15 @@ A card with `setup: true` asks you to learn how the company works and to suggest
 
 ## Deals
 
+A vault uses deals only if one of these is true: `meta/company` has `deals: true` or 2 or more `stages`, `meta/deals` has a deal, or the vault has notes with `type: deal`. With `noDeals: true` it never uses deals. If the vault does not use deals, write no deal, also if a CRM is connected: the CRM can belong to another company. If this company clearly has sales in the CRM, suggest `stages` in `meta/setup` one time.
+
 If the vault has notes with `type: deal` in their properties, these notes are the source. The app reads them directly and shows them on the page "Deals", so do not copy them into `meta/deals`. An entry in `meta/deals` or `deals/<slug>` can add what a note does not have. Its `slug` is the file name of the note, with "-" in place of spaces and special characters.
 
 - To change such a deal, change the properties of its note: `name`, `company`, `stage`, `value_eur` (or `value`), `close_date`, `owner`, `in_stage_since`, `next_step`, `next_step_date`. Use the names that the note has already. Add a line `- YYYY-MM-DD: what happened` below `## Timeline`.
 - For a new deal, make a new note in the same folder and with the same properties. To hide a deal, set `removed: YYYY-MM-DD` in the note.
 - In the steps below, "write into `meta/deals`" then means: write into the note.
 
-`meta/deals` is the index of the page "Deals": `{"date", "deals": [{"slug", "name", "company", "stage", "value", "close", "owner", "since", "next", "nextDate", "forecast", "last", "waits"}]}`. The stages are in `meta/company` (`stages`). If there are none, use New, Qualified, Proposal and Negotiation. The stages Nurture, Closed Won and Closed Lost are always there. If `meta/company` has `noDeals: true`, do not work on deals. Details are in `deals/<slug>`: `summary`, `status`, `emails`, `meetings`, `people`, `timeline`.
+`meta/deals` is the index of the page "Deals": `{"date", "deals": [{"slug", "name", "company", "stage", "value", "close", "owner", "since", "next", "nextDate", "forecast", "last", "waits"}]}`. The stages are in `meta/company` (`stages`). If there are none, use New, Qualified, Proposal and Negotiation. The stages Nurture, Closed Won and Closed Lost are always there.  Details are in `deals/<slug>`: `summary`, `status`, `emails`, `meetings`, `people`, `timeline`.
 
 `meta/dealedits` holds changes that {owner} made in the app: `{"edits": {"<slug>": {...}}, "at", "sent"}`. They are approved. For each slug:
 
