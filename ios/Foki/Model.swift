@@ -11,12 +11,47 @@ import UIKit
     @Published var message = ""
     private var door: Door?, wait: Date = .distantPast, timer: Task<Void, Never>?
     static let undo: TimeInterval = 6
+    @Published private(set) var cloud = UserDefaults.standard.bool(forKey: "cloud")   // the person turned on iCloud
+    @Published private(set) var root: URL?         // iCloud Drive, or the folder "Foki" in it
+    private var letter: [Change]?
 
     var cards: [Card] { saved.cards }
     var tasks: [Job] { saved.tasks }
 
-    func start() { timer?.cancel(); timer = Task { [weak self] in while !Task.isCancelled { await self?.sync(); try? await Task.sleep(for: .seconds(4)) } } }
+    func start() { timer?.cancel(); timer = Task { [weak self] in self?.openCloud(); while !Task.isCancelled { await self?.sync(); try? await Task.sleep(for: .seconds(4)) } } }
     func stop() { timer?.cancel(); timer = nil; near = false }
+    /// The person leaves the app: send what waits, also a change that still shows "Undo".
+    func leave() {
+        stop(); last = nil; guard !saved.queue.isEmpty else { return }; let a = UIApplication.shared; var id = UIBackgroundTaskIdentifier.invalid
+        id = a.beginBackgroundTask { a.endBackgroundTask(id); id = .invalid }; Task { while busy { try? await Task.sleep(for: .milliseconds(200)) }; await sync(); if timer == nil { near = false }; if id != .invalid { a.endBackgroundTask(id); id = .invalid } }
+    }
+
+    /// Opens the folder that the person chose in iCloud Drive.
+    private func openCloud() {
+        guard cloud, root == nil else { return }
+        #if DEBUG
+        if let p = ProcessInfo.processInfo.environment["FOKI_CLOUD"] { root = URL(fileURLWithPath: p); return }
+        #endif
+        var old = false
+        guard let d = UserDefaults.standard.data(forKey: "folder"), let u = try? URL(resolvingBookmarkData: d, bookmarkDataIsStale: &old), u.startAccessingSecurityScopedResource() else { return }
+        if old, let n = try? u.bookmarkData() { UserDefaults.standard.set(n, forKey: "folder") }; root = u
+    }
+    func choose(_ u: URL) async {
+        // The computer looks only at this place, so another folder would never sync.
+        let drive = "com~apple~CloudDocs"; guard u.lastPathComponent == drive || u.lastPathComponent == "Foki" && u.deletingLastPathComponent().lastPathComponent == drive else { message = "This is another folder. Choose \"iCloud Drive\" itself, or the folder \"Foki\" in it."; return }
+        noCloud(); guard u.startAccessingSecurityScopedResource(), let d = try? u.bookmarkData() else { message = "The phone cannot use this folder. Choose iCloud Drive again."; return }
+        UserDefaults.standard.set(d, forKey: "folder"); UserDefaults.standard.set(true, forKey: "cloud"); root = u; cloud = true; await sync()
+    }
+    func cloudOff() async { box?.clear(); noCloud(); await sync() }
+    private func noCloud() { root?.stopAccessingSecurityScopedResource(); root = nil; cloud = false; letter = nil; UserDefaults.standard.removeObject(forKey: "cloud"); UserDefaults.standard.removeObject(forKey: "folder") }
+    private var box: Box? { guard cloud, let r = root, let c = computer else { return nil }; return Box(token: c.token, documents: r.lastPathComponent == "Foki" ? r : r.appendingPathComponent("Foki", isDirectory: true)) }
+    /// Leaves the changes in iCloud and takes the last copy of the computer from there.
+    private func post(_ out: [Change]) async {
+        guard let b = box else { return }; let new = letter != out
+        let a: Answer? = await Task.detached { if new { try? b.put(.init(at: Date().ISO8601Format(), changes: out)) }; return try? b.get() }.value; letter = out
+        if let a, computer != nil, a.state.now > (saved.state?.now ?? "") || a.results.contains(where: { r in r.later != true && saved.queue.contains { $0.id == r.id } }) { tell(saved.take(a)); write(); remind() }
+    }
+    private func tell(_ no: [(Change, String)]) { if !no.isEmpty { message = no.map { ($0.0.title.isEmpty ? "" : "\u{201C}" + $0.0.title + "\u{201D}: ") + $0.1 }.joined(separator: "\n") } }
 
     func pair(_ text: String) async {
         guard let (c, code) = Computer.read(text) else { message = "This is not a code of Foki."; return }
@@ -30,25 +65,29 @@ import UIKit
             door?.end(); door = d; computer = mine; saved = Saved(state: w.state, queue: [], synced: Date()); write(); near = true; message = ""
         } catch DoorError.refused(let t) { d.end(); message = t } catch { d.end(); message = "The phone does not reach your computer. Use the same Wi-Fi, allow \"Local Network\" for Foki in the settings of the phone, and make a new code." }
     }
-    func forget() { door?.end(); door = nil; Keychain.clear(); Disk.clear(); computer = nil; saved = Saved(); last = nil; near = false; UNUserNotificationCenter.current().removeAllPendingNotificationRequests() }
+    func forget() { box?.clear(); noCloud(); door?.end(); door = nil; Keychain.clear(); Disk.clear(); computer = nil; saved = Saved(); last = nil; near = false; UNUserNotificationCenter.current().removeAllPendingNotificationRequests() }
 
     func sync() async {
         guard let c = computer, !busy else { return }; if last != nil, Date() >= wait { last = nil }
-        struct Ask: Encodable { var changes: [Change] }
-        let hold = last?.id, out = saved.queue.filter { $0.id != hold }; busy = true; defer { busy = false }
+        struct Ask: Encodable { var changes: [Change]; var cloud: String }
+        busy = true; defer { busy = false }; await post(saved.queue.filter { $0.id != last?.id }); let hold = last?.id, out = saved.queue.filter { $0.id != hold }, folder = cloud ? "drive" : ""
         let d = door ?? Door(fingerprint: c.fingerprint); door = d
         do {
-            let (a, host): (Answer, String) = try await d.post("/sync", Ask(changes: out), to: c)
+            let (a, host): (Answer, String) = try await d.post("/sync", Ask(changes: out, cloud: folder), to: c)
             guard computer?.token == c.token else { return }
             if c.hosts.first != host { var n = c; n.hosts = [host] + c.hosts.filter { $0 != host }; if Keychain.save(n) { computer = n } }
             let no = saved.take(a); near = true; write(); remind()
-            if let (x, why) = no.first { message = (x.title.isEmpty ? "" : "\u{201C}" + x.title + "\u{201D}: ") + why }
+            tell(no)
         } catch DoorError.removed { forget(); message = "Your computer removed this phone. Connect it again." } catch DoorError.refused(let t) { near = false; message = t } catch { near = false }
     }
 
     func decide(_ x: Card, _ act: String, note: String = "") { add(Change(vault: saved.state?.vault.id ?? "", act: act, item: x.id, title: x.title, note: note, at: x.at, rev: x.rev)) }
+    func edit(_ x: Job, text: String, when: String, due: String) { let c = saved.edit(x, text: text, when: when, due: due); last = c; wait = Date().addingTimeInterval(Self.undo); write() }
+    /// A new task that still waits on the phone
+    func change(_ c: Change, _ f: (inout Change) -> Void) { saved.change(c.id, f); if last?.id == c.id { last = nil }; write() }
+    func measure(_ k: KeyResult, _ text: String) { saved.queue.removeAll { $0.act == "measure" && $0.item == k.id }; add(Change(vault: saved.state?.vault.id ?? "", act: "measure", item: k.id, title: k.name, text: text, when: Day.today)) }
     func finish(_ x: Job) { add(Change(vault: saved.state?.vault.id ?? "", act: "finish", item: x.id, title: x.title, at: x.at, rev: x.rev)) }
-    func write(_ text: String, agent: Bool) { add(Change(vault: saved.state?.vault.id ?? "", act: "add", title: String(text.prefix(60)), text: text, who: agent ? "agent" : "me")) }
+    func write(_ text: String, agent: Bool, goal: String? = nil) { add(Change(vault: saved.state?.vault.id ?? "", act: "add", title: String(text.prefix(60)), text: text, who: agent ? "agent" : "me", goal: goal)) }
     private func add(_ c: Change) { saved.queue.append(c); last = c; wait = Date().addingTimeInterval(Self.undo); write() }
     func undo() { guard let c = last else { return }; saved.queue.removeAll { $0.id == c.id }; last = nil; write() }
     private func write() { do { try Disk.save(saved) } catch { message = "The phone could not save this. Check its free storage." } }

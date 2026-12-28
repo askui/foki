@@ -1,8 +1,9 @@
 // Uses the code of the app (Core.swift) against a real Foki server on this Mac. `scripts/phonetest.mjs` starts it.
 import Foundation
+import CryptoKit
 var bad = 0
 func ok(_ n: String, _ v: Bool) { print((v ? "ok   " : "FAIL ") + n); if !v { bad += 1 } }
-struct Ask: Encodable { var changes: [Change] }
+struct Ask: Encodable { var changes: [Change]; var cloud = "" }
 struct Code: Encodable { var code, name: String }
 let link = CommandLine.arguments[1]
 let (c0, code) = Computer.read(link)!
@@ -25,6 +26,35 @@ let (a, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue
 ok("the computer takes the decision and the task, and refuses a message", no.count == 1 && no[0].0.item == "A-2" && s.queue.isEmpty && s.cards.map(\.id) == ["A-2"] && s.tasks.count == 2)
 let mail = s.cards[0]; s.queue = [Change(vault: v, act: "draft", item: "A-2", title: "Mail", at: mail.at, rev: mail.rev)]; let (e, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("the phone can ask for a draft of an email", mail.mail == true && s.take(e).isEmpty && s.cards.isEmpty)
 let (b, _): (Answer, String) = try await door.post("/sync", Ask(changes: again), to: c); ok("the same changes again do nothing", b.state.tasks.count == 2)
+// goals
+let goal = b.state.goals.first { $0.id == "o1" }, k1 = goal?.results.first { $0.id == "k1" }, k2 = goal?.results.first { $0.id == "k2" }
+ok("the goals come with progress, history and work", k1?.share == 40 && k1?.hist?.count == 2 && k1?.hand == true && k1?.tasks?.first?.title == "Work" && k2?.value == "12" && k2?.share == 50 && k2?.hand == false && goal?.share == 45)
+
+// without a connection
+s = Saved(state: b.state); let task = s.tasks.first { $0.id == "T-1" }!
+_ = s.edit(task, text: "First", when: "2027-03-01", due: ""); _ = s.edit(s.tasks.first { $0.id == "T-1" }!, text: "Second", when: "2027-03-02", due: "2027-03-05")
+ok("offline, a task shows its new text, and only the last change waits", s.queue.count == 1 && s.tasks.first { $0.id == "T-1" }?.title == "Second")
+s.queue.append(Change(vault: v, act: "add", title: "New", text: "New", who: "me", when: "2027-02-01")); let new = s.queue.last!
+s.queue.append(Change(vault: v, act: "measure", item: "k1", title: "k", text: "5", when: Day.today)); ok("offline, a goal shows the new number", s.number(k1!).value == "5")
+s.queue.append(Change(vault: "other", act: "add", title: "Other", text: "Other", who: "me")); ok("a task of another vault does not show here", s.added.map(\.title) == ["New"])
+let sent = s.queue; s.change(new.id) { $0.text = "New text"; $0.due = "2027-02-09" } // it changes while it is on its way
+let (o1, _): (Answer, String) = try await door.post("/sync", Ask(changes: sent), to: c); ok("the offline changes arrive", s.take(o1).isEmpty && s.state?.tasks.first { $0.id == "T-1" }?.due == "2027-03-05" && s.state?.goals.flatMap(\.results).first { $0.id == "k1" }?.value == "5")
+ok("a change for another vault waits, and the late change follows", s.queue.map(\.act) == ["edit", "add"] && s.tasks.contains { $0.title == "New text" })
+let (o2, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); _ = s.take(o2); ok("the late change arrives", s.state?.tasks.first { $0.title == "New text" }?.due == "2027-02-09" && s.queue.count == 1)
+let t2 = s.tasks.first { $0.id == "T-1" }!, e1 = s.edit(t2, text: "Third", when: "", due: ""), _: (Answer, String) = try await door.post("/sync", Ask(changes: [e1]), to: c) // the answer is lost
+_ = s.edit(s.tasks.first { $0.id == "T-1" }!, text: "Fourth", when: "", due: ""); let (o3, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("a lost answer does not block the next change", s.take(o3).isEmpty && s.state?.tasks.first { $0.id == "T-1" }?.title == "Fourth")
+
+// over iCloud Drive: here a normal folder
+let docs = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("Foki"), box = Box(token: c.token, documents: docs)
+func wait(_ f: () -> Bool) async -> Bool { for _ in 0..<60 { if f() { return true }; try? await Task.sleep(for: .milliseconds(300)) }; return false }
+let _: (Answer, String) = try await door.post("/sync", Ask(changes: [], cloud: "drive"), to: c)
+ok("the computer leaves a copy in iCloud", await wait { ((try? box.get()) ?? nil)?.state.tasks.contains { $0.title == "Fourth" } == true })
+let files = try FileManager.default.contentsOfDirectory(at: box.folder, includingPropertiesForKeys: nil); let raw = try Data(contentsOf: files[0]); ok("the copy is encrypted", files.count == 1 && raw.range(of: Data("Fourth".utf8)) == nil)
+let strange = try? AES.GCM.open(AES.GCM.SealedBox(combined: raw), using: SymmetricKey(size: .bits256)); ok("another key does not open it, and another phone has another folder", strange == nil && Box(token: "x", documents: docs).folder != box.folder)
+s.queue.append(Change(vault: v, act: "add", title: "From far away", text: "From far away", who: "me")); try box.put(.init(at: "2027-01-01T00:00:00Z", changes: s.queue))
+var far: Answer?; ok("a task arrives over iCloud", await wait { far = (try? box.get()) ?? nil; return far?.state.tasks.contains { $0.title == "From far away" } == true }); _ = s.take(far!); ok("the phone gets the answer over iCloud", s.queue.map(\.title) == ["Other"])
+let (o4, _): (Answer, String) = try await door.post("/sync", Ask(changes: [Change(vault: v, act: "add", title: "x", text: "x", who: "me")], cloud: ""), to: c); _ = s.take(o4); let count = s.tasks.count; _ = s.take(far!); ok("an old copy does not replace a new one", s.tasks.count == count)
+ok("after the switch is off, the computer removes its file", !FileManager.default.fileExists(atPath: box.folder.path))
 c.token = String(repeating: "a", count: 43)
 do { let _: (Answer, String) = try await door.post("/sync", Ask(changes: []), to: c); ok("a removed phone is told so", false) } catch { ok("a removed phone is told so", error as? DoorError == .removed) }
 c.port = 9; do { let _: (Answer, String) = try await door.post("/sync", Ask(changes: []), to: c); ok("a computer that is away is not an error", false) } catch { ok("a computer that is away is not an error", error as? DoorError == .away) }

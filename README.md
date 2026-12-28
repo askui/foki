@@ -123,7 +123,7 @@ The installers are not signed with a developer certificate yet. This is the reas
 
 **Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser.
 
-**On your iPhone.** Swipe your cards on the phone. It connects directly to your computer in the same network, without a cloud. You build the app with Xcode: [how it works](docs/guide.md#foki-on-your-iphone).
+**On your iPhone.** Swipe your cards on the phone. It connects directly to your computer in the same network. For the time on the go, it can sync over an encrypted folder in your iCloud Drive. You build the app with Xcode: [how it works](docs/guide.md#foki-on-your-iphone).
 
 **Your own shortcuts.** Open Settings, General, press the button of a shortcut and then press your keys. This works for the quick entry, for search, for each action on a card and for each page.
 

@@ -18,8 +18,17 @@ struct Card: Codable, Hashable, Identifiable {
 struct Figure: Codable, Hashable { var k, v, s, at: String }
 struct Figures: Codable, Hashable, Identifiable { var id, title: String; var rows: [Figure] }
 struct Job: Codable, Hashable, Identifiable { var id, title, memo, when, time, due: String; var repeats, `private`: Bool; var at: String; var rev: Int }
-struct KeyResult: Codable, Hashable, Identifiable { var id, obj, name, target, by, value: String }
-struct Goal: Codable, Hashable, Identifiable { var id, text: String; var results: [KeyResult] }
+struct Point: Codable, Hashable { var date: String; var value: Double }
+struct Work: Codable, Hashable, Identifiable { var id, title, state: String }
+struct KeyResult: Codable, Hashable, Identifiable {
+    var id, obj, name, target, by, value: String
+    var date: String?, share: Int?, low: Bool?, hand: Bool?, source: String?, hist: [Point]?, tasks: [Work]?
+}
+struct Goal: Codable, Hashable, Identifiable {
+    var id, text: String; var detail: String?, by: String?; var results: [KeyResult]
+    /// The mean progress of the key results that have a number. More than 100 percent counts as 100.
+    var share: Int? { let l = results.compactMap(\.share).map { min($0, 100) }; return l.isEmpty ? nil : l.reduce(0, +) / l.count }
+}
 struct Vault: Codable, Hashable { var id, name: String }
 struct Snapshot: Codable, Hashable { var vault: Vault; var now: String; var cards: [Card]; var tasks: [Job]; var vision: String; var goals: [Goal]; var numbers: [Figures]? }
 
@@ -29,8 +38,10 @@ struct Change: Codable, Hashable, Identifiable {
     var vault: String, act: String
     var item = "", title = "", note = "", text = "", who = "", at = ""
     var rev = 1
+    var when: String?, due: String?, goal: String?   // of a task
+    var done: Bool?, gone: Bool?, n: Int?            // a new task that changed again before the computer had it. "n" counts these changes
 }
-struct Outcome: Codable { var id: String; var ok: Bool; var error: String }
+struct Outcome: Codable { var id: String; var ok: Bool; var error: String; var item: String?; var n: Int?; var later: Bool? }
 struct Answer: Codable { var results: [Outcome]; var state: Snapshot }
 struct Welcome: Codable { var token: String; var state: Snapshot }
 struct Problem: Codable { var error: String }
@@ -101,21 +112,77 @@ struct Saved: Codable {
     var queue: [Change] = []
     var synced: Date?
 
+    var vault: String { state?.vault.id ?? "" }
+    var mine: [Change] { queue.filter { $0.vault == vault } }
     /// The cards without the ones that the person decided already.
-    var cards: [Card] { let gone = Set(queue.map(\.item)); return (state?.cards ?? []).filter { !gone.contains($0.id) }.sorted { ($0.order, $0.at) < ($1.order, $1.at) } }
-    var tasks: [Job] { let gone = Set(queue.map(\.item)); return (state?.tasks ?? []).filter { !gone.contains($0.id) }.sorted { ($0.day, $0.at) < ($1.day, $1.at) } }
-    var added: [Change] { queue.filter { $0.act == "add" } }
+    var cards: [Card] { let gone = Set(mine.map(\.item)); return (state?.cards ?? []).filter { !gone.contains($0.id) }.sorted { ($0.order, $0.at) < ($1.order, $1.at) } }
+    var tasks: [Job] {
+        let gone = Set(mine.filter { $0.act != "edit" }.map(\.item)), new = Dictionary(mine.filter { $0.act == "edit" }.map { ($0.item, $0) }, uniquingKeysWith: { _, b in b })
+        return (state?.tasks ?? []).filter { !gone.contains($0.id) }.map { x in guard let c = new[x.id] else { return x }; var j = x; j.title = c.text; j.when = c.when ?? ""; j.due = c.due ?? ""; if j.when.count != 10 { j.time = "" }; return j }.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
+    }
+    var added: [Change] { mine.filter { $0.act == "add" && $0.done != true && $0.gone != true } }
+    /// The key result with the number that the person entered on the phone.
+    func number(_ k: KeyResult) -> KeyResult { guard let c = mine.last(where: { $0.act == "measure" && $0.item == k.id }) else { return k }; var x = k; x.value = c.text; x.date = c.when; x.share = nil; return x }
+
+    /// A task that the computer has: only the last version of a change waits.
+    mutating func edit(_ x: Job, text: String, when: String, due: String) -> Change {
+        let base = state?.tasks.first { $0.id == x.id } ?? x; queue.removeAll { $0.act == "edit" && $0.item == x.id }
+        let c = Change(vault: vault, act: "edit", item: x.id, title: x.title, text: text, at: base.at, rev: base.rev, when: when, due: due); queue.append(c); return c
+    }
+    /// A task that the computer does not have yet.
+    mutating func change(_ id: String, _ f: (inout Change) -> Void) { guard let i = queue.firstIndex(where: { $0.id == id }) else { return }; f(&queue[i]); queue[i].n = (queue[i].n ?? 0) + 1 }
 
     /// Takes the answer of the computer. It gives the changes that the computer refused.
     mutating func take(_ a: Answer) -> [(Change, String)] {
         let r = Dictionary(a.results.map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
-        let no = queue.compactMap { c in r[c.id].flatMap { $0.ok ? nil : (c, $0.error) } }
-        queue.removeAll { r[$0.id] != nil }; state = a.state; synced = Date(); return no
+        // An old copy can arrive after a new one, because there are two ways. Its answers count, its data does not.
+        if a.state.now >= (state?.now ?? "") { state = a.state; synced = Self.time(a.state.now) ?? Date() }
+        let no = queue.compactMap { c in r[c.id].flatMap { $0.ok || $0.later == true ? nil : (c, $0.error) } }
+        queue = queue.compactMap { c in
+            guard let o = r[c.id], o.later != true else { return c }
+            // The person changed the new task again while it was on its way. The rest follows as a change of the task that the computer has now.
+            guard c.act == "add", o.ok, (c.n ?? 0) > (o.n ?? 0), let x = a.state.tasks.first(where: { $0.id == o.item }) else { return nil }
+            return Change(vault: c.vault, act: c.done == true || c.gone == true ? "finish" : "edit", item: x.id, title: c.title, text: c.text.split(separator: "\n").first.map(String.init) ?? x.title, at: x.at, rev: x.rev, when: c.when ?? "", due: c.due ?? "")
+        }
+        return no
     }
+}
+extension Saved { static func time(_ s: String) -> Date? { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: s) } }
+
+/// The way over iCloud Drive. The phone writes one file and reads the file of the computer. Both are encrypted with a key that comes from the key of this phone.
+struct Box {
+    struct Letter: Codable { var at: String; var changes: [Change] }
+    let folder: URL; private let key: SymmetricKey
+    init(token: String, documents: URL) {
+        let ikm = SymmetricKey(data: Data(SHA256.hash(data: Data(token.utf8)))); func derive(_ what: String) -> SymmetricKey { HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: Data("foki-box-1".utf8), info: Data(what.utf8), outputByteCount: 32) }
+        key = derive("key"); folder = documents.appendingPathComponent(derive("name").withUnsafeBytes { $0.prefix(16).map { String(format: "%02x", $0) }.joined() }, isDirectory: true)
+    }
+    func put(_ l: Letter) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard let d = try AES.GCM.seal(JSONEncoder().encode(l), using: key, authenticating: Data("foki-box-1|phone".utf8)).combined else { return }
+        try with(folder.appendingPathComponent("phone.foki"), write: true) { try d.write(to: $0, options: .atomic) }
+    }
+    func get() throws -> Answer? {
+        var d: Data?; do { try with(folder.appendingPathComponent("state.foki"), write: false) { d = try Data(contentsOf: $0) } } catch { return nil }
+        guard let d else { return nil }
+        return try JSONDecoder().decode(Answer.self, from: AES.GCM.open(AES.GCM.SealedBox(combined: d), using: key, authenticating: Data("foki-box-1|computer".utf8)))
+    }
+    /// iCloud loads the newest version first. After 6 seconds without a network it stops, and the next round tries again.
+    private func with(_ u: URL, write: Bool, _ f: (URL) throws -> Void) throws {
+        let c = NSFileCoordinator(); var e: NSError?, r: Error?; let stop = DispatchWorkItem { c.cancel() }; DispatchQueue.global().asyncAfter(deadline: .now() + 6, execute: stop); defer { stop.cancel() }
+        if write { c.coordinate(writingItemAt: u, options: .forReplacing, error: &e) { do { try f($0) } catch { r = error } } } else { c.coordinate(readingItemAt: u, options: [], error: &e) { do { try f($0) } catch { r = error } } }
+        if let x = r ?? e { throw x }
+    }
+    func clear() { try? FileManager.default.removeItem(at: folder) }
 }
 extension Card { var order: Int { state == "finished" ? 4 : state == "stuck" ? 3 : !due.isEmpty && due <= Day.today ? 0 : rank <= 1 ? 1 : 2 } }
 extension Job { var day: String { when == "someday" ? "9999" : !when.isEmpty ? when : !due.isEmpty ? due : "9998" } }
-enum Day { static var today: String { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date()) } }
+enum Day {
+    private static var f: DateFormatter { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f }
+    static var today: String { text(Date()) }
+    static func text(_ d: Date) -> String { f.string(from: d) }
+    static func date(_ s: String) -> Date? { f.date(from: s) }
+}
 
 /// The file of the copy. iOS encrypts it while the phone is locked, and no backup takes it.
 enum Disk {

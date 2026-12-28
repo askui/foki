@@ -156,8 +156,10 @@ With a free Apple account the app stops after 7 days. Then press Run again. With
 
 **Connect it.** In Foki on the computer, open Settings, General, and press "Connect a phone". Scan the code with the app. Allow "Local Network" on the phone. If macOS asks about incoming connections for Foki, allow them.
 
-- **No cloud:** the phone talks only to your computer, encrypted, in the same private network. All other devices stay blocked.
-- **On the go:** the phone keeps a copy. Your decisions wait on the phone and go to the computer when both are in the same network and Foki is open.
+- **Same network:** the phone talks to your computer directly and encrypted, in the same private network. All other devices stay blocked.
+- **Offline:** the phone keeps a copy. You can decide, write tasks, change their text, day and deadline, finish them, and enter the number of a goal. The changes wait on the phone.
+- **On the go, over iCloud:** in the app, open Phone and turn on "Sync over iCloud". Choose "iCloud Drive" and press "Open". Then open the app one time in the same Wi-Fi as your computer. From then on, the phone and the computer leave encrypted files in the folder "Foki" of your iCloud Drive. Only these two can read them. Your computer must be on, with Foki open, to take the changes. If it is off, they wait. macOS can ask if Foki may use iCloud Drive: allow it.
+- **Goals:** press a key result to see its progress, its source and the work for it.
 - **Changed cards:** if a card changed on the computer in the meantime, your decision does not count and the card comes back.
 - **Messages:** a card that sends an email, an invite or a Slack message needs the button on the computer. For an email, the phone has "Draft in Gmail": an agent makes the draft, and you send it in Gmail.
 - **Numbers:** a short list for each part of the page Numbers. Press a number to see its source. Numbers about single people stay on the computer.

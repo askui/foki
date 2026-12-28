@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main struct FokiApp: App {
     @StateObject private var m = Model()
@@ -8,7 +9,7 @@ import SwiftUI
             Group { if m.computer == nil { PairView() } else { MainView() } }
                 .environmentObject(m).tint(.primary)
                 .overlay { if phase != .active { Color(.systemBackground).ignoresSafeArea() } } // the app switcher shows no card
-        }.onChange(of: phase, initial: true) { _, p in p == .active ? m.start() : m.stop() }
+        }.onChange(of: phase, initial: true) { _, p in p == .active ? m.start() : p == .background ? m.leave() : () }
     }
 }
 
@@ -33,10 +34,10 @@ struct Status: View {
         let n = m.saved.queue.count
         HStack {
             if let c = m.last { Text(label(c.act)).lineLimit(1); Spacer(); Button("Undo") { withAnimation { m.undo() } }.fontWeight(.semibold) }
-            else { Text(m.near ? "Connected" : "Your computer is away" + (n > 0 ? ". \(n) \(n == 1 ? "change waits" : "changes wait")." : "")); Spacer(); if let v = m.saved.state?.vault.name { Text(v).lineLimit(1) } }
+            else { Text((m.near ? "Connected" : m.root != nil ? "Over iCloud" + (m.saved.synced.map { ", " + ($0.formatted(Calendar.current.isDateInToday($0) ? .dateTime.hour().minute() : .dateTime.day().month().hour().minute())) } ?? "") : "Offline") + (n > 0 && m.last == nil ? " · \(n) \(n == 1 ? "change waits" : "changes wait")" : "")).lineLimit(1); Spacer(); if let v = m.saved.state?.vault.name { Text(v).lineLimit(1) } }
         }.font(.footnote).foregroundStyle(m.last == nil ? .secondary : .primary).padding(.horizontal, 16).padding(.vertical, 8).background(Color(.systemBackground))
     }
-    func label(_ a: String) -> String { ["approve": "Approved.", "draft": "An agent makes the draft.", "reject": "Rejected.", "change": "An agent changes it.", "file": "Filed.", "finish": "Done.", "add": "Added."][a] ?? "Saved." }
+    func label(_ a: String) -> String { ["approve": "Approved.", "draft": "An agent makes the draft.", "reject": "Rejected.", "change": "An agent changes it.", "file": "Filed.", "finish": "Done.", "add": "Added.", "edit": "Changed.", "measure": "Saved."][a] ?? "Saved." }
 }
 
 struct DecideView: View {
@@ -111,13 +112,17 @@ struct ListView: View {
     @State private var text = ""
     @State private var agent = false
     @FocusState private var on: Bool
+    @State private var open: TaskView.Item?
     var body: some View {
         VStack(spacing: 0) {
             List {
-                ForEach(m.saved.added) { c in HStack(alignment: .top, spacing: 12) { Image(systemName: "arrow.up.circle").font(.title3); VStack(alignment: .leading, spacing: 2) { Text(c.title); Text(c.who == "agent" ? "An agent starts when your computer has it" : "Your computer gets it").font(.footnote).foregroundStyle(.secondary) } } }
+                ForEach(m.saved.added) { c in HStack(alignment: .top, spacing: 12) {
+                    if c.who == "agent" { Image(systemName: "arrow.up.circle").font(.title3) } else { Button { withAnimation { m.change(c) { $0.done = true } } } label: { Image(systemName: "circle").font(.title3) }.buttonStyle(.plain).accessibilityLabel("Done: " + c.title) }
+                    row(c.title, [c.when == "someday" ? "Someday" : c.when ?? "", (c.due ?? "").isEmpty ? "" : "deadline " + (c.due ?? ""), c.who == "agent" ? "an agent starts when your computer has it" : "only on this phone until the next sync"], false).onTapGesture { if c.who != "agent", !on { open = .init(new: c) } }
+                }.swipeActions { Button("Delete", role: .destructive) { withAnimation { m.change(c) { $0.gone = true } } } } }
                 ForEach(m.tasks) { x in HStack(alignment: .top, spacing: 12) {
                     Button { withAnimation { m.finish(x) } } label: { Image(systemName: x.repeats ? "repeat.circle" : "circle").font(.title3) }.buttonStyle(.plain).disabled(x.repeats).accessibilityLabel("Done: " + x.title)
-                    VStack(alignment: .leading, spacing: 2) { Text(x.title); let s = [x.when == "someday" ? "Someday" : x.when, x.time, x.due.isEmpty ? "" : "deadline " + x.due].filter { !$0.isEmpty }.joined(separator: " · "); if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(!x.due.isEmpty && x.due < Day.today ? Color.red : .secondary) } }
+                    row(x.title, [x.when == "someday" ? "Someday" : x.when, x.time, x.due.isEmpty ? "" : "deadline " + x.due], !x.due.isEmpty && x.due < Day.today).onTapGesture { if !on { open = .init(job: x) } }
                 } }
                 if m.tasks.isEmpty, m.saved.added.isEmpty { Text("No open tasks.").foregroundStyle(.secondary) }
             }.listStyle(.plain).scrollDismissesKeyboard(.immediately).simultaneousGesture(TapGesture().onEnded { on = false })
@@ -127,7 +132,45 @@ struct ListView: View {
                 Button(agent ? "Agent" : "Me") { agent.toggle() }.font(.subheadline).foregroundStyle(.secondary).accessibilityLabel("Who does it: " + (agent ? "an agent" : "me"))
                 Button { let t = text.trimmingCharacters(in: .whitespacesAndNewlines); text = ""; on = false; withAnimation { m.write(t, agent: agent) } } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Add")
             }.padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24)).padding(12)
-        }
+        }.sheet(item: $open) { TaskView(item: $0) }
+    }
+    func row(_ t: String, _ s: [String], _ late: Bool) -> some View {
+        let s = s.filter { !$0.isEmpty }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 2) { Text(t); if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(late ? Color.red : .secondary) } }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
+/// The text, the day and the deadline of one task. It works without the computer.
+struct TaskView: View {
+    struct Item: Identifiable { var job: Job?, new: Change?; var id: String { job?.id ?? new?.id ?? "" } }
+    @EnvironmentObject var m: Model
+    @Environment(\.dismiss) private var dismiss
+    let item: Item
+    @State private var text: String
+    @State private var when: String
+    @State private var due: String
+    init(item i: Item) { item = i; _text = State(initialValue: i.job?.title ?? i.new?.text ?? ""); _when = State(initialValue: i.job?.when ?? i.new?.when ?? ""); _due = State(initialValue: i.job?.due ?? i.new?.due ?? "") }
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Task", text: $text, axis: .vertical).lineLimit(1...6)
+                Section {
+                    Picker("Day", selection: Binding(get: { when.count == 10 ? "day" : when }, set: { when = $0 == "day" ? Day.today : $0 })) { Text("No day").tag(""); Text("On a day").tag("day"); Text("Someday").tag("someday") }
+                    if when.count == 10 { date("Which day", $when) }
+                    Toggle("Deadline", isOn: Binding(get: { !due.isEmpty }, set: { due = $0 ? Day.today : "" })).tint(.gray)
+                    if !due.isEmpty { date("Until", $due) }
+                }
+                if let j = item.job, !j.memo.isEmpty { Section("Note") { Text(j.memo) } }
+            }.navigationTitle("Task").navigationBarTitleDisplayMode(.inline).toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+            }
+        }.presentationDetents([.medium, .large]).interactiveDismissDisabled(text != (item.job?.title ?? item.new?.text ?? ""))
+    }
+    func date(_ t: String, _ s: Binding<String>) -> some View { DatePicker(t, selection: Binding(get: { Day.date(s.wrappedValue) ?? Date() }, set: { s.wrappedValue = Day.text($0) }), displayedComponents: .date) }
+    func save() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines); dismiss()
+        withAnimation { if let j = item.job { if t != j.title || when != j.when || due != j.due { m.edit(j, text: t, when: when, due: due) } } else if let c = item.new { m.change(c) { $0.text = t; $0.title = String(t.prefix(60)); $0.when = when; $0.due = due } } }
     }
 }
 
@@ -150,25 +193,16 @@ struct NumbersView: View {
     }
 }
 
-struct GoalsView: View {
-    @EnvironmentObject var m: Model
-    var body: some View {
-        List {
-            if let v = m.saved.state?.vision, !v.isEmpty { Section("Vision") { Text(v).font(.title3.bold()) } }
-            ForEach(m.saved.state?.goals ?? []) { g in Section(g.id == "end" ? "Goal for 1 year" : "Objective") { Text(g.text).fontWeight(.semibold); ForEach(g.results) { r in VStack(alignment: .leading, spacing: 2) { Text(r.name); Text((r.value.isEmpty ? "Not measured" : r.value) + " → " + r.target + (r.by.isEmpty ? "" : " by " + r.by)).font(.footnote).foregroundStyle(.secondary) } } } }
-            if (m.saved.state?.goals ?? []).isEmpty { Text("Set your goals on your computer.").foregroundStyle(.secondary) }
-        }.listStyle(.plain)
-    }
-}
-
 struct PhoneView: View {
     @EnvironmentObject var m: Model
     @State private var sure = false
+    @State private var pick = false
     var body: some View {
         List {
-            Section { LabeledContent("Computer", value: m.near ? "Connected" : "Away"); if let d = m.saved.synced { LabeledContent("Last copy") { Text(d, format: .dateTime.day().month().hour().minute()) } }; LabeledContent("Waiting changes", value: "\(m.saved.queue.count)") } footer: { Text("The copy is only on this phone. The phone talks to your computer in the same Wi-Fi and to nothing else. Agents, tools and settings stay on the computer.") }
+            Section { LabeledContent("Computer", value: m.near ? "Connected" : "Away"); if let d = m.saved.synced { LabeledContent("Last copy") { Text(d, format: .dateTime.day().month().hour().minute()) } }; LabeledContent("Waiting changes", value: "\(m.saved.queue.count)") } footer: { Text("Without a connection you can still decide, write tasks and change them. The phone keeps your changes and sends them later. Agents, tools and settings stay on the computer.") }
+            Section { Toggle("Sync over iCloud", isOn: Binding(get: { m.cloud }, set: { v in if v { pick = true } else { Task { await m.cloudOff() } } })).tint(.gray) } footer: { Text(m.cloud && m.root == nil ? "The phone cannot open iCloud Drive. Turn this off and on again, and choose \"iCloud Drive\"." : m.cloud ? "Your phone and your computer leave encrypted files in the folder \"Foki\" of your iCloud Drive. Only these two can read them. It starts after the next contact in the same Wi-Fi." : "For the time when you are not in the same Wi-Fi. Turn it on, choose \"iCloud Drive\" and press \"Open\".") }
             Section { Button("Disconnect this phone", role: .destructive) { sure = true } } footer: { Text("This deletes the copy on the phone\(m.saved.queue.isEmpty ? "" : " and the changes that wait"). Remove the phone also in Foki on your computer: Settings, General.") }
-        }.confirmationDialog("Disconnect this phone?", isPresented: $sure, titleVisibility: .visible) { Button("Disconnect", role: .destructive) { m.forget() } }
+        }.fileImporter(isPresented: $pick, allowedContentTypes: [.folder]) { r in if case .success(let u) = r { Task { await m.choose(u) } } }.confirmationDialog("Disconnect this phone?", isPresented: $sure, titleVisibility: .visible) { Button("Disconnect", role: .destructive) { m.forget() } }
     }
 }
 
