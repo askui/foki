@@ -12,7 +12,10 @@ import UIKit
     private var door: Door?, wait: Date = .distantPast, timer: Task<Void, Never>?
     static let undo: TimeInterval = 6
     @Published private(set) var cloud = UserDefaults.standard.bool(forKey: "cloud")   // the person turned on iCloud
-    @Published private(set) var root: URL?         // iCloud Drive, or the folder "Foki" in it
+    @Published private(set) var root: URL?         // iCloud Drive, or a folder in it, for example the vault
+    private var place: Place?
+    @Published private(set) var strange = false    // the computer does not use the chosen folder
+    var folder: String { let n = place?.name ?? ""; return n == "drive" ? "iCloud Drive" : n.replacingOccurrences(of: "/.foki/phone", with: "").replacingOccurrences(of: "/Foki", with: "").components(separatedBy: CharacterSet(charactersIn: "/:")).last ?? "" }
     private var letter: [Change]?
 
     var cards: [Card] { saved.cards }
@@ -30,21 +33,22 @@ import UIKit
     private func openCloud() {
         guard cloud, root == nil else { return }
         #if DEBUG
-        if let p = ProcessInfo.processInfo.environment["FOKI_CLOUD"] { root = URL(fileURLWithPath: p); return }
+        if let p = ProcessInfo.processInfo.environment["FOKI_CLOUD"] { root = URL(fileURLWithPath: p); place = Place(root!, drive: root!.lastPathComponent); return }
         #endif
         var old = false
         guard let d = UserDefaults.standard.data(forKey: "folder"), let u = try? URL(resolvingBookmarkData: d, bookmarkDataIsStale: &old), u.startAccessingSecurityScopedResource() else { return }
-        if old, let n = try? u.bookmarkData() { UserDefaults.standard.set(n, forKey: "folder") }; root = u
+        if old, let n = try? u.bookmarkData() { UserDefaults.standard.set(n, forKey: "folder") }; root = u; place = Place(u)
     }
     func choose(_ u: URL) async {
-        // The computer looks only at this place, so another folder would never sync.
-        let drive = "com~apple~CloudDocs"; guard u.lastPathComponent == drive || u.lastPathComponent == "Foki" && u.deletingLastPathComponent().lastPathComponent == drive else { message = "This is another folder. Choose \"iCloud Drive\" itself, or the folder \"Foki\" in it."; return }
-        noCloud(); guard u.startAccessingSecurityScopedResource(), let d = try? u.bookmarkData() else { message = "The phone cannot use this folder. Choose iCloud Drive again."; return }
+        guard u.startAccessingSecurityScopedResource() else { message = "The phone cannot use this folder. Choose it again."; return }
+        guard let p = Place(u) else { u.stopAccessingSecurityScopedResource(); message = "This folder is not in iCloud Drive. Choose your vault in iCloud Drive, or \"iCloud Drive\" itself."; return }
+        guard let d = try? u.bookmarkData() else { u.stopAccessingSecurityScopedResource(); message = "The phone cannot use this folder. Choose it again."; return }
+        noCloud(); place = p
         UserDefaults.standard.set(d, forKey: "folder"); UserDefaults.standard.set(true, forKey: "cloud"); root = u; cloud = true; await sync()
     }
     func cloudOff() async { box?.clear(); noCloud(); await sync() }
-    private func noCloud() { root?.stopAccessingSecurityScopedResource(); root = nil; cloud = false; letter = nil; UserDefaults.standard.removeObject(forKey: "cloud"); UserDefaults.standard.removeObject(forKey: "folder") }
-    private var box: Box? { guard cloud, let r = root, let c = computer else { return nil }; return Box(token: c.token, documents: r.lastPathComponent == "Foki" ? r : r.appendingPathComponent("Foki", isDirectory: true)) }
+    private func noCloud() { root?.stopAccessingSecurityScopedResource(); root = nil; place = nil; strange = false; cloud = false; letter = nil; UserDefaults.standard.removeObject(forKey: "cloud"); UserDefaults.standard.removeObject(forKey: "folder") }
+    private var box: Box? { guard cloud, let p = place, let c = computer else { return nil }; return Box(token: c.token, documents: p.folder) }
     /// Leaves the changes in iCloud and takes the last copy of the computer from there.
     private func post(_ out: [Change]) async {
         guard let b = box else { return }; let new = letter != out
@@ -69,15 +73,15 @@ import UIKit
 
     func sync() async {
         guard let c = computer, !busy else { return }; if last != nil, Date() >= wait { last = nil }
-        struct Ask: Encodable { var changes: [Change]; var cloud: String }
-        busy = true; defer { busy = false }; await post(saved.queue.filter { $0.id != last?.id }); let hold = last?.id, out = saved.queue.filter { $0.id != hold }, folder = cloud ? "drive" : ""
+        struct Ask: Encodable { var changes: [Change]; var cloud: String? }
+        busy = true; defer { busy = false }; await post(saved.queue.filter { $0.id != last?.id }); let hold = last?.id, out = saved.queue.filter { $0.id != hold }, folder = cloud ? place?.name : ""
         let d = door ?? Door(fingerprint: c.fingerprint); door = d
         do {
             let (a, host): (Answer, String) = try await d.post("/sync", Ask(changes: out, cloud: folder), to: c)
             guard computer?.token == c.token else { return }
             if c.hosts.first != host { var n = c; n.hosts = [host] + c.hosts.filter { $0 != host }; if Keychain.save(n) { computer = n } }
             let no = saved.take(a); near = true; write(); remind()
-            tell(no)
+            tell(no); strange = !(folder ?? "").isEmpty && a.cloud != folder && !(folder == "drive" && a.cloud == nil)
         } catch DoorError.removed { forget(); message = "Your computer removed this phone. Connect it again." } catch DoorError.refused(let t) { near = false; message = t } catch { near = false }
     }
 

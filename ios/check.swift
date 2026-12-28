@@ -55,6 +55,17 @@ s.queue.append(Change(vault: v, act: "add", title: "From far away", text: "From 
 var far: Answer?; ok("a task arrives over iCloud", await wait { far = (try? box.get()) ?? nil; return far?.state.tasks.contains { $0.title == "From far away" } == true }); _ = s.take(far!); ok("the phone gets the answer over iCloud", s.queue.map(\.title) == ["Other"])
 let (o4, _): (Answer, String) = try await door.post("/sync", Ask(changes: [Change(vault: v, act: "add", title: "x", text: "x", who: "me")], cloud: ""), to: c); _ = s.take(o4); let count = s.tasks.count; _ = s.take(far!); ok("an old copy does not replace a new one", s.tasks.count == count)
 ok("after the switch is off, the computer removes its file", !FileManager.default.fileExists(atPath: box.folder.path))
+// a vault in iCloud Drive: the files go into its hidden folder
+let root = URL(fileURLWithPath: CommandLine.arguments[2]), drive = root.lastPathComponent, deep = root.appendingPathComponent("Documents/Work/acme"), fm = FileManager.default
+try fm.createDirectory(at: deep.appendingPathComponent(".foki"), withIntermediateDirectories: true); try fm.createDirectory(at: root.appendingPathComponent("Plain"), withIntermediateDirectories: true)
+let pv = Place(deep, drive: drive)!, pp = Place(root.appendingPathComponent("Plain"), drive: drive)!
+ok("the phone names the place of each folder", Place(root, drive: drive)!.name == "drive" && Place(root.appendingPathComponent("Foki"), drive: drive)!.name == "drive" && pv.name == "drive:Documents/Work/acme/.foki/phone" && pp.name == "drive:Plain/Foki" && Place(URL(fileURLWithPath: "/tmp/other"), drive: drive) == nil)
+let vb = Box(token: c.token, documents: pv.folder), (o5, _): (Answer, String) = try await door.post("/sync", Ask(changes: [], cloud: pv.name), to: c)
+ok("the computer uses the vault in iCloud Drive", o5.cloud == pv.name); ok("the copy is in the vault", await wait { ((try? vb.get()) ?? nil) != nil })
+for bad in ["drive:../out/Foki", "drive:Documents/../../Foki", "drive:Nowhere/Foki", "drive:Documents/Work/acme", "drive:/Foki", "other"] { let (a, _): (Answer, String) = try await door.post("/sync", Ask(changes: [], cloud: bad), to: c); if a.cloud != pv.name { ok("the computer refuses " + bad, false) } }
+ok("the computer refuses a place outside iCloud Drive", true)
+let _: (Answer, String) = try await door.post("/sync", Ask(changes: [], cloud: pp.name), to: c); ok("another folder takes over, and the old one is empty", !fm.fileExists(atPath: vb.folder.path) && fm.fileExists(atPath: deep.appendingPathComponent(".foki").path))
+let _: (Answer, String) = try await door.post("/sync", Ask(changes: [], cloud: ""), to: c)
 c.token = String(repeating: "a", count: 43)
 do { let _: (Answer, String) = try await door.post("/sync", Ask(changes: []), to: c); ok("a removed phone is told so", false) } catch { ok("a removed phone is told so", error as? DoorError == .removed) }
 c.port = 9; do { let _: (Answer, String) = try await door.post("/sync", Ask(changes: []), to: c); ok("a computer that is away is not an error", false) } catch { ok("a computer that is away is not an error", error as? DoorError == .away) }

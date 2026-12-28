@@ -42,7 +42,7 @@ struct Change: Codable, Hashable, Identifiable {
     var done: Bool?, gone: Bool?, n: Int?            // a new task that changed again before the computer had it. "n" counts these changes
 }
 struct Outcome: Codable { var id: String; var ok: Bool; var error: String; var item: String?; var n: Int?; var later: Bool? }
-struct Answer: Codable { var results: [Outcome]; var state: Snapshot }
+struct Answer: Codable { var results: [Outcome]; var state: Snapshot; var cloud: String? }
 struct Welcome: Codable { var token: String; var state: Snapshot }
 struct Problem: Codable { var error: String }
 
@@ -150,6 +150,17 @@ struct Saved: Codable {
 extension Saved { static func time(_ s: String) -> Date? { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: s) } }
 
 /// The way over iCloud Drive. The phone writes one file and reads the file of the computer. Both are encrypted with a key that comes from the key of this phone.
+/// The place in iCloud Drive for the files of the phone. In a vault it is the hidden folder ".foki/phone", else a folder "Foki".
+struct Place {
+    let folder: URL, name: String   // the name for the computer: "drive", or "drive:" and the path in iCloud Drive
+    init?(_ chosen: URL, drive: String = "com~apple~CloudDocs") {
+        let p = chosen.standardizedFileURL.pathComponents; guard let i = p.lastIndex(of: drive) else { return nil }
+        let rel = Array(p[(i + 1)...]), inside = (try? FileManager.default.contentsOfDirectory(atPath: chosen.path)) ?? []
+        let vault = !rel.isEmpty && (inside.contains(".foki") || inside.contains("foki"))   // "foki" holds the notes of a vault: never write there
+        let add = vault ? [".foki", "phone"] : rel.last == "Foki" ? [] : ["Foki"], all = rel + add
+        folder = add.reduce(chosen) { $0.appendingPathComponent($1, isDirectory: true) }; name = all == ["Foki"] ? "drive" : "drive:" + all.joined(separator: "/")
+    }
+}
 struct Box {
     struct Letter: Codable { var at: String; var changes: [Change] }
     let folder: URL; private let key: SymmetricKey
