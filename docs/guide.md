@@ -161,6 +161,10 @@ Open a task and press a name. The app sends a Slack message in your name after 1
 
 Activity, "Waiting" shows what waits for another person.
 
+Below each entry you see its tasks and cards, with their state. A black dot means that something is still going on, for example an agent works on it or a draft waits for you. Press a line to open the task.
+
+If the app made a draft in Gmail, it asks Gmail every 10 minutes what happened with it. If you schedule the draft in Gmail, the line shows when it goes out. If you send it, the line shows that too. The app only reads this. It works with the Gmail connection of your Claude account.
+
 - **Open** goes to the document or the email.
 - **Remind** starts an agent that writes an email. It comes to Decide. You read it and send it.
 - **Stop waiting** hides the entry. You can show hidden entries again.

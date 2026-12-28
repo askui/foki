@@ -230,9 +230,10 @@ async function callTool(server, tool, args) {
     if (tool === 'fire_trigger') return { payload: await fire(args.trigger_id, args.text || '', 'app') };
   }
   if (config.sample) { if (/^(Send|Slack)$/.test(server)) return { payload: server === 'Send' ? { id: 'sample', threadId: 'sample' } : '', content: [] }; throw Object.assign(new Error('The sample data uses no tools.'), { code: 'not_connected' }); }
-  const gone = { Send: tool === 'email' ? 'Gmail' : 'Google_Calendar', Slack: 'Slack' }[server], away = () => { if (gone && settings.isOff('claude_ai_' + gone)) throw Object.assign(new Error(gone.replace('_', ' ') + ' is disconnected. Connect it in Tools.'), { code: 'not_connected' }); };
+  const gone = { Send: tool === 'invite' ? 'Google_Calendar' : 'Gmail', Slack: 'Slack' }[server], away = () => { if (gone && settings.isOff('claude_ai_' + gone)) throw Object.assign(new Error(gone.replace('_', ' ') + ' is disconnected. Connect it in Tools.'), { code: 'not_connected' }); };
   if (server === 'Slack' && !SLACK.has(tool)) throw Object.assign(new Error('The app does not use this function of Slack.'), { code: 'refused' });
   if (server === 'Send') away();
+  if (server === 'Send' && tool === 'drafts') return { payload: await sender.drafts(args?.drafts) };
   if (server === 'Send') return sender.send(tool, args || {});
   const map = config.tools[server + '.' + tool] || config.tools[server];
   if (server === 'Slack' && !(map && settings.has(map.server) && !settings.isOff(map.server))) { away(); return sender.slack(tool, args || {}); } // no own Slack server: use the Claude account
