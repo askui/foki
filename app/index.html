@@ -688,7 +688,7 @@ function nOpen(t,sec){const B=(sec?.blocks||[]),same=x=>String(x||'').toLowerCas
   nShow(t.k,sec?.title||'',[h,c&&nChart({...c,wide:640}),...M,nSrc(t,sec),a])}
 function nTile(t,sec){const f=sec&&!t.s?tiles(sec.id).find(x=>x.k===t.k):null,T=f?{...f.t,...t}:t,d=nel(sec?'button':'div','ntile');if(sec){d.type='button';d.setAttribute('aria-label',t.k+': '+t.v+'. Open the details');d.onclick=()=>nOpen(T,sec)}d.append(nel('span','mono',t.k),nel('b','',t.v));if(t.s)d.append(nel('p','',t.s));return d}
 // A cell can be a text, or {"t", "url"} with a link. The name of a deal opens the deal.
-function nCell(c){const o=c&&typeof c==='object',s=o?c.t:c,D=dealOn()&&typeof s==='string'&&s.length>3?dAll().find(d=>d.name===s):null;if(D){const b=nel('button','link',s);b.type='button';b.onclick=()=>{if($('dRep').open)$('dRep').close();dcur=D.slug;go('deals')};return b}if(o&&/^https:\/\//.test(c.url||'')){const a=nel('a','',s);a.href=c.url;a.target='_blank';a.rel='noopener';return a}return document.createTextNode(typeof s==='number'?nfmt(s):s??'')}
+function nCell(c){const o=c&&typeof c==='object',s=o?c.t:c,D=dealOn()&&typeof s==='string'&&s.length>3?dAll().find(d=>d.name===s):null;if(D){const b=nel('button','link',s);b.type='button';b.onclick=()=>{if($('dRep').open)$('dRep').close();openDeal(D.slug)};return b}if(o&&/^https:\/\//.test(c.url||'')){const a=nel('a','',s);a.href=c.url;a.target='_blank';a.rel='noopener';return a}return document.createTextNode(typeof s==='number'?nfmt(s):s??'')}
 function nBlock(b,sec){
   if(b.type==='tiles'){const g=nel('div','ntiles');for(const t of b.items||[])g.append(nTile(b.at&&!t.at?{...t,at:b.at}:t,sec));return g}
   if(b.type==='people')return nPeople(b,sec);
