@@ -123,6 +123,8 @@ To change the instructions of a run of the app, copy its file from `prompts/` to
 
 Press a number to see what is behind it: the change over time, the calculation, the source and the day of the value. A button opens the tool or the note that it comes from. "Ask an agent about it" writes the question into the field at the bottom.
 
+If a tool for payments is connected, for example Stripe, the tab "Customers" lists each account: who pays, who is on trial, and in how many days the trial ends. Press an account to see its plan, its last payment and the source. The daily run updates the list.
+
 The tab "Team" shows the org chart and the quota of each person. Press a person to see the deals or meetings behind the quota. The quota is private: Foki keeps it in `.foki/db/meta/private.json`. Git ignores this file, and no note and no other app gets it.
 
 ## Give work to a person
