@@ -14,6 +14,7 @@ import { makeVaults, home } from './vaults.mjs'; import { makeNotes } from './no
 import { makeSender, SLACK } from './send.mjs';
 import { makeVault } from './vault.mjs'; import { makeFinder } from './find.mjs';
 import { makeServe } from './serve.mjs';
+import { makePhone } from './phone.mjs';
 import { sampleDocs, sampleResult } from './sample.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -171,6 +172,16 @@ async function scheduled(r, why = '') { // the run document takes the report, th
   const key = 'r' + Date.now(), d = { task: r.id, by: 'schedule', why, at: new Date().toISOString(), items: [], status: 'started', session: '', finished: '', step: '', result: '' }; writeDoc('runs', key, d);
   try { const x = await fire(r.id, 'This is a scheduled run. The run document is runs/' + key + '. Do the full run.', 'schedule'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); } catch (e) { writeDoc('runs', key, { ...d, status: 'failed', finished: new Date().toISOString(), result: 'The run did not start: ' + e.message }); throw e; }
 }
+// ---------- the phone ----------
+// Its decisions start the same run as a decision in the window. If an agent works now, the new work waits.
+const TASK = 'run-decisions'; let workT = null; const startWork = (ms = 3000) => { clearTimeout(workT); workT = setTimeout(() => phoneWork().catch(e => console.error('[phone]', e.message)), ms); workT.unref?.(); };
+async function phoneWork() {
+  const L = listCol('items').map(d => ({ ...d.data, id: d.id })).filter(x => !x.sent && (x.status === 'context' || x.status === 'approved' && x.kind !== 'you' || x.status === 'rejected' && x.note && !x.learned)); if (!L.length) return; if (running.has(TASK)) return startWork(20000);
+  const key = 'r' + Date.now(), at = new Date().toISOString(), refs = L.map(x => 'items/' + x.id), mark = sent => { for (const x of L) { const d = rawDoc('items', x.id); if (d) writeDoc('items', x.id, { ...d, sent }); } }; mark(at); writeDoc('runs', key, { task: TASK, by: 'phone', why: 'You decided on your phone: ' + L.map(x => x.id).join(', '), at, items: refs, status: 'started', session: '', finished: '', step: '', result: '' });
+  try { const x = await fire(TASK, 'New work in the database: ' + refs.join(', ') + '. Read these documents. Carry out the approved work and learn from the rejected cards. The run document is runs/' + key + '.', 'phone'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); }
+  catch (e) { mark(''); try { fs.unlinkSync(file('runs', key)); } catch { } changed('runs'); if (e.code === 'already_running') return startWork(20000); throw e; }
+}
+const phone = makePhone({ list: listCol, readDoc, writeDoc, work: startWork, vault: () => ({ id: config.sample ? 'sample' : vaults.cur()?.id || '', name: config.sample ? 'Sample data' : vaults.cur()?.name || '' }), log: t => { try { fs.appendFileSync(inData('logs', 'phone.log'), new Date().toISOString() + ' ' + t.replace(/[\r\n]/g, ' ') + '\n'); } catch { } } });
 let lastTick = Date.now(); const planned = {}; // the local minute of the last planned start, so that the double hour in autumn starts a run one time
 setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (!n || n > now || config.sample || !config.ready || !vaults.alive() || loadConfig().runs.find(x => x.id === r.id)?.enabled === false) continue; const at = n.toLocaleString('sv-SE'); if (planned[r.id] === at) continue; planned[r.id] = at; scheduled(r).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
 
@@ -238,14 +249,14 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; const lf = lr?.log && inData('logs', String(lr.log).split(/[\\/]/).pop()); return lf && fs.existsSync(lf) ? send(res, 200, fs.readFileSync(lf), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
       if (p.startsWith('/api/settings')) { // only the app itself, never another local page
         if (foreign) return send(res, 403, { error: 'only the app can change settings' });
-        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; const out = await settings.handle(req.method, p.slice(13) || '/', b); if (req.method === 'POST') { finder.changed(); vault.changed(); } return send(res, 200, out);
+        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; if (/^\/phone(\/|$)/.test(p.slice(13))) return send(res, 200, await phone.handle(req.method, p.slice(19), b)); const out = await settings.handle(req.method, p.slice(13) || '/', b); if (req.method === 'POST') { finder.changed(); vault.changed(); } return send(res, 200, out);
       }
       if (p === '/oauth/callback') { let t = 'You are signed in', m = 'You can close this window.'; try { await settings.signedIn(u.searchParams); } catch (e) { t = 'The sign-in did not work'; m = e.message; } const esc = x => String(x).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); return send(res, 200, `<!DOCTYPE html><meta charset="utf-8"><title>${t}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 -apple-system,system-ui,sans-serif;display:grid;place-content:center;height:90vh;text-align:center}h1{font-size:22px;margin:0}</style><h1>${t}</h1><p>${esc(m)}</p>`, 'text/html; charset=utf-8'); }
       const f = path.join(ROOT, 'app', p === '/' ? 'index.html' : p); if (!f.startsWith(path.join(ROOT, 'app')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return send(res, 404, 'not found', 'text/plain');
       return send(res, 200, await fsp.readFile(f), TYPES[path.extname(f)] || 'application/octet-stream');
     } catch (e) { send(res, e.status || 500, { error: e.message }); }
   });
-  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; serve.port(PORT); vault.changed(); console.log('Foki runs at http://localhost:' + server.address().port); r(server); }));
+  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; serve.port(PORT); vault.changed(); phone.listen(); console.log('Foki runs at http://localhost:' + server.address().port); r(server); }));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await start(); if (process.argv.includes('--open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open', process.platform === 'win32' ? ['/c', 'start', 'http://localhost:' + s.address().port] : ['http://localhost:' + s.address().port], { stdio: 'ignore', detached: true }).on('error', () => { });

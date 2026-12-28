@@ -138,6 +138,27 @@ Activity, "Waiting" shows what waits for another person.
 - **Remind** starts an agent that writes an email. It comes to Decide. You read it and send it.
 - **Stop waiting** hides the entry. You can show hidden entries again.
 
+## Foki on your iPhone
+
+The app shows your open cards, your tasks and your goals. You swipe cards, write tasks and get reminders. Agents, tools, numbers and settings stay on the computer.
+
+**Install it.** You need a Mac with Xcode, because the app is not in the App Store.
+
+1. Open `ios/Foki.xcodeproj` in Xcode.
+2. In Xcode, Settings, Accounts, sign in with your Apple account.
+3. Select the target "Foki", then "Signing & Capabilities", and choose your team. If Xcode says that the bundle identifier is not available, write your own one.
+4. Connect the iPhone with a cable, choose it at the top and press Run. On the phone, turn on the developer mode if iOS asks for it.
+
+With a free Apple account the app stops after 7 days. Then press Run again. With the Apple Developer Program it works for one year.
+
+**Connect it.** In Foki on the computer, open Settings, General, and press "Connect a phone". Scan the code with the app. Allow "Local Network" on the phone. If macOS asks about incoming connections for Foki, allow them.
+
+- **No cloud:** the phone talks only to your computer, encrypted, in the same private network. All other devices stay blocked.
+- **On the go:** the phone keeps a copy. Your decisions wait on the phone and go to the computer when both are in the same network and Foki is open.
+- **Changed cards:** if a card changed on the computer in the meantime, your decision does not count and the card comes back.
+- **Messages:** a card that sends an email, an invite or a Slack message needs the button on the computer.
+- **A lost phone:** press "Remove" in Settings, General. The phone gets nothing from then on. The copy on it stays encrypted while the phone is locked, and the app deletes it at the next contact.
+
 ## The vault
 
 A vault is a folder with notes. It holds all data of Foki, so there is no second place. To see the notes in Obsidian, choose "Open folder as vault" there and then your folder. In a vault that Foki made, start with the note `HOME.md`.

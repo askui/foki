@@ -13,6 +13,8 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/mcp.mjs` | Connections to MCP servers, with OAuth |
 | `server/send.mjs` | Sends the email, the invite or the Slack message of an approved card |
 | `server/find.mjs` | The search over all documents |
+| `server/phone.mjs`, `server/qr.mjs` | The door for a connected phone, and the QR code |
+| `ios/` | The iPhone app (Xcode project) |
 | `server/vaults.mjs` | The list of the vaults, their settings, and the move from version 1 |
 | `server/notes.mjs` | Reads the deals from the notes of the vault |
 | `server/vault.mjs` | Writes notes about the data of the app into the vault: the folder `foki/` and one part of `CLAUDE.md` |
@@ -32,7 +34,8 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 ## Rules
 
 - Never build a way around the approval. `locked()` in `settings.mjs` keeps functions that send, sign or pay off. Only the page can send (`sec-fetch-site`), and only after a click of the person.
-- The server accepts only requests from this computer. The API never returns a key. Keep both checks.
+- Phone: `server/phone.mjs` is a second HTTPS server, off at the start, only for phones that the person connected with a code. It has two addresses, `/pair` and `/sync`, and never passes a request on to the main server. The phone gets short copies (`view()`, `task()`) and can only approve, reject, change, file, finish and add. A card that sends something (`sends()`) needs the press on the computer. No tool, no setting and no number about a person goes through this door. The file `~/.foki/phone.json` holds the certificate and only the hash of a phone key. The app is in `ios/`: `Core.swift` has the data and the connection, and `npm run test:phone` tests it on a Mac.
+- The main server accepts only requests from this computer. The API never returns a key. Keep both checks.
 - Never commit real data, names, tokens or keys.
 - Keep `app/index.html` one file with a plain script.
 - The run ids in `config.default.json` are the ids in the page (`TASK`, `DAILY`, `WEEKLY`, `FILL`).
@@ -89,4 +92,4 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 
 ## Test
 
-`npm test` starts a server with an empty test database. It does not touch your settings or your data.
+`npm run test:phone` tests the connection code of the iPhone app (Mac with Xcode only). `npm test` starts a server with an empty test database. It does not touch your settings or your data.
