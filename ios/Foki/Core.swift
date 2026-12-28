@@ -13,12 +13,15 @@ struct Card: Codable, Hashable, Identifiable {
     var you, `private`, sends: Bool
     var at: String
     var rev: Int
+    var mail: Bool? // the phone can ask for a draft in Gmail
 }
+struct Figure: Codable, Hashable { var k, v, s, at: String }
+struct Figures: Codable, Hashable, Identifiable { var id, title: String; var rows: [Figure] }
 struct Job: Codable, Hashable, Identifiable { var id, title, memo, when, time, due: String; var repeats, `private`: Bool; var at: String; var rev: Int }
 struct KeyResult: Codable, Hashable, Identifiable { var id, obj, name, target, by, value: String }
 struct Goal: Codable, Hashable, Identifiable { var id, text: String; var results: [KeyResult] }
 struct Vault: Codable, Hashable { var id, name: String }
-struct Snapshot: Codable, Hashable { var vault: Vault; var now: String; var cards: [Card]; var tasks: [Job]; var vision: String; var goals: [Goal] }
+struct Snapshot: Codable, Hashable { var vault: Vault; var now: String; var cards: [Card]; var tasks: [Job]; var vision: String; var goals: [Goal]; var numbers: [Figures]? }
 
 /// One decision or one new task. The id lets the computer count it one time, also if the phone sends it again.
 struct Change: Codable, Hashable, Identifiable {

@@ -143,7 +143,7 @@ Activity, "Waiting" shows what waits for another person.
 
 ## Foki on your iPhone
 
-The app shows your open cards, your tasks and your goals. You swipe cards, write tasks and get reminders. Agents, tools, numbers and settings stay on the computer.
+The app shows your open cards, your tasks, your main numbers and your goals. You swipe cards, write tasks and get reminders. Agents, tools and settings stay on the computer.
 
 **Install it.** You need a Mac with Xcode, because the app is not in the App Store.
 
@@ -159,8 +159,14 @@ With a free Apple account the app stops after 7 days. Then press Run again. With
 - **No cloud:** the phone talks only to your computer, encrypted, in the same private network. All other devices stay blocked.
 - **On the go:** the phone keeps a copy. Your decisions wait on the phone and go to the computer when both are in the same network and Foki is open.
 - **Changed cards:** if a card changed on the computer in the meantime, your decision does not count and the card comes back.
-- **Messages:** a card that sends an email, an invite or a Slack message needs the button on the computer.
+- **Messages:** a card that sends an email, an invite or a Slack message needs the button on the computer. For an email, the phone has "Draft in Gmail": an agent makes the draft, and you send it in Gmail.
+- **Numbers:** a short list for each part of the page Numbers. Press a number to see its source. Numbers about single people stay on the computer.
 - **A lost phone:** press "Remove" in Settings, General. The phone gets nothing from then on. The copy on it stays encrypted while the phone is locked, and the app deletes it at the next contact.
+
+## Changes and drafts
+
+- **Ask for changes:** the agent changes the card and shows it again. If your note asks for a step that sends nothing, for example "make a draft in Gmail", the agent does it at once. The card keeps all your notes, so the agent sees what you asked before.
+- **Draft in Gmail:** on each email card, this button makes the draft in a few seconds, in the same email thread and with the files. The app makes it itself, without an agent. You send it in Gmail. If Gmail is not connected in your Claude account, an agent makes the draft.
 
 ## The vault
 
