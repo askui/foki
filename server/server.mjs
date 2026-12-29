@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
-import { HOME, writePrivate, launch } from './store.mjs'; import { filesOf, inVault, paths } from './files.mjs';
+import { HOME, writePrivate, launch } from './store.mjs'; import { filesOf, given, inVault, paths } from './files.mjs';
 import { makeVaults, home } from './vaults.mjs'; import { makeNotes } from './notes.mjs';
 import { makeSender, SLACK } from './send.mjs';
 import { makeVault } from './vault.mjs'; import { makeFinder } from './find.mjs';
@@ -140,11 +140,16 @@ async function fireNow(id, text, by) {
   if (!vaults.cur() || !vaults.alive()) throw Object.assign(vaults.gone(), { code: 'no_vault' }); let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(vaults.promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
   running.set(id, null); try { if (id === FILL) text += fillText(); const r = await begin(run, prompt, text, by); if (own) state.runs[id].last_run.mine = own.later; return r; } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
 }
+// The files of the cards of a run, with their real names. The copies are in the folder of the logs, which Git and the phone never get, and they go away after the run.
+function handed(text, box) {
+  const L = []; for (const k of new Set([...String(text || '').matchAll(CARDS)].map(m => m[1]))) for (const f of given(readDoc('items', k), inData('blobs'))) try { const to = path.join(box, k, f.rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f.at, to, fs.constants.COPYFILE_FICLONE); L.push('- items/' + k + (f.mine ? ' (added by {owner})' : '') + ': ' + to); } catch (e) { console.error('[files]', e.message); }
+  return L.length ? '\n\nFiles of these cards. Read them before you start. They are copies that go away after this run:\n' + L.join('\n') : '';
+}
 async function begin(run, prompt, text, by) {
   const id = run.id, m = settings.resolve(run.model || config.agent.model), mcp = await settings.forRun();
   const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = inData('logs', new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
-  const mcpFile = path.join(os.tmpdir(), 'foki-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { temps.delete(clean); for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } };
-  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: vaults.data(), workspace: workspace(), owner: config.me?.name || 'the owner', repos: (config.repos || []).map(r => r.name).join(', ') || 'none', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
+  const mcpFile = path.join(os.tmpdir(), 'foki-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), box = inData('logs', 'files-' + session), clean = () => { temps.delete(clean); for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } try { fs.rmSync(box, { recursive: true, force: true }); } catch { } };
+  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : '') + handed(text, box), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: vaults.data(), workspace: workspace(), owner: config.me?.name || 'the owner', repos: (config.repos || []).map(r => r.name).join(', ') || 'none', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
   vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|repos|today|now)\}/g, (x, k) => vars[k]);
   const cwd = vars.workspace, api = m.format !== 'claude'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}) };
   if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }

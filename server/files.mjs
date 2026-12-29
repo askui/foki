@@ -21,4 +21,14 @@ export function filesOf(x, { folder, blobs, stored }) {
   for (const d of (Array.isArray(x?.docs) ? x.docs : []).slice(0, 12)) { if (!d || blob(d.pdf, d.name) || blob(d.file, d.name)) continue; const s = /^files\/[\w-]+$/.test(d.pdfFile || '') && stored?.(d.pdfFile.slice(6)); if (s) { add(s, d.name, 'pdf'); if (L.at(-1)?.at === s) L.at(-1).b64 = true; continue; } (Array.isArray(d.pages) ? d.pages : []).slice(0, 10).forEach((p, i) => blob(p, (d.name || 'Page') + ' ' + (i + 1))); }
   return L.slice(0, 20);
 }
+/** The stored files of a card with their real names. An agent gets copies of them, because a stored file has no ending. */
+export function given(x, blobs) {
+  const L = [], used = new Set();
+  for (const d of (Array.isArray(x?.docs) ? x.docs : []).slice(0, 120)) for (const u of new Set([d?.pdf, d?.file, ...(Array.isArray(d?.pages) ? d.pages : [])])) {
+    const id = /^\/_blob\/([\w-]+)$/.exec(u || '')?.[1]; if (!id || L.length >= 200) continue; const at = path.join(blobs, id); let t = ''; try { if (!fs.statSync(at).isFile()) continue; t = fs.readFileSync(at + '.type', 'utf8').split(';')[0].trim().toLowerCase(); } catch { if (!fs.existsSync(at)) continue; }
+    const seg = String(d.orig || d.name || 'File').split('/').map(clean).filter(Boolean).slice(-6); if (!seg.length) seg.push('File'); let n = seg.pop(); if (!/\.\w{1,8}$/.test(n) && TYPES[t]) n += '.' + TYPES[t];
+    let rel = [...seg, n].join('/'); for (let i = 2; used.has(rel.toLowerCase()); i++) rel = [...seg, i + '-' + n].join('/'); used.add(rel.toLowerCase()); L.push({ at, rel, mine: !!d.mine });
+  }
+  return L;
+}
 export async function bytes(f) { const b = await fs.promises.readFile(f.at); return f.b64 ? Buffer.from(JSON.parse(b.toString('utf8')).b64 || '', 'base64') : b; }

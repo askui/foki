@@ -39,6 +39,17 @@ Foki has no fixed idea of how a company works. An agent learns it, and you decid
 
 The suggestions get better with each connected tool. Without a tool, it uses your website and your answers only. You can write everything yourself on the same page.
 
+## Files for an agent
+
+An agent often needs a picture, a document or a folder to do its work well.
+
+- **On a card:** press "+" beside the note, or the folder. You can also drop files and folders on the card, or paste a picture into the note. Then press "Something is wrong", "Ask for changes" or "Approve". The agent reads your files first.
+- **On a new task:** do the same in the field at the bottom.
+- One card takes up to 100 files, each up to 32 MB. Foki stores a copy in your vault. Hidden files in a folder stay out.
+- Files that you add to a card never go out with an email. If you want to send one, write it in the note.
+- A card that changes a repository takes no files.
+- With Claude Code, agents see pictures and PDF files. An agent of a model with an API key reads only text files.
+
 ## Tools
 
 Open Settings, "Tools". The page has two lists: the connected tools and the tools to explore.
@@ -68,6 +79,8 @@ An agent can change files in a repository on GitHub, for example a text on your 
 - **What Foki never does:** it does not merge, it does not write to your main branch, and it refuses changes in `.github`.
 
 ## Your list
+
+The field at the bottom always makes a new task. On Decide it is closed while a card shows: press "New task" to open it. For the card itself, use the note on the card.
 
 Write a task in the field at the bottom and choose "I do it". Foki reads the day, the deadline and more from your words, in English and in German. Above the field you see what it understood. Press a part to keep it as normal text.
 

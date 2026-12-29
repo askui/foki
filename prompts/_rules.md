@@ -60,6 +60,7 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `pr` | The app writes it: the pull request. Never change it |
 | `result` | What happened. Two to four sentences |
 | `link` | The result: a web address, or the path of one file in the vault, for example `documents/card.pdf`. Or `""`. {owner} opens the file from the card, also on the phone |
+| `docs` | Files that are stored in the app. An entry with `mine: true` is a file that {owner} added for you, for example a picture or a folder. Read it: the message at the end gives you copies with the real names. Keep these entries. They are never sent with an email. If {owner} wants to send one of them, take `mine` out of its entry (only a PDF can go with an email) |
 | `files` | More files of the result, as paths in the vault: `["folder/a.pdf", "folder/b.png"]`. Leave it out if there is one file or none. Name each document or picture that {owner} must see. If you made a file, never write only its path in `result` |
 | `from` | The id of the card or the task that this card follows from. Leave it out if there is none |
 | `next` | The app writes it: the cards that follow from this one. Never change it |
