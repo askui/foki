@@ -1,6 +1,6 @@
 // The files of a card, for the page and for the phone. A card names its files: a path in the vault ("link", "files") or a stored file ("docs").
 // An agent writes these fields, so a path never leaves the vault, never points to a hidden folder, and only documents and pictures open.
-import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
+import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import os from 'node:os'; import { execFile } from 'node:child_process';
 
 export const MAX = 20 * 1048576; const EXT = /\.(pdf|png|jpe?g|gif|webp|heic|md|txt|csv|docx?|xlsx?|pptx?)$/i, inside = (root, p) => p.startsWith(root + path.sep) && !p.slice(root.length + 1).split(path.sep).some(s => s.startsWith('.'));
 const TYPES = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'text/plain': 'txt', 'text/markdown': 'md', 'text/csv': 'csv', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx' };
@@ -30,5 +30,11 @@ export function given(x, blobs) {
     let rel = [...seg, n].join('/'); for (let i = 2; used.has(rel.toLowerCase()); i++) rel = [...seg, i + '-' + n].join('/'); used.add(rel.toLowerCase()); L.push({ at, rel, mine: !!d.mine });
   }
   return L;
+}
+/** A HEIC photo as JPEG, because a browser and an agent cannot read HEIC. macOS converts it. Another system, or a file that is no HEIC, gives null. */
+export const isHeic = b => b.length > 12 && b.toString('latin1', 4, 8) === 'ftyp' && /^(hei[cxms]|hev[cxms]|mif1|msf1)$/.test(b.toString('latin1', 8, 12)) && !/avi[fs]/.test(b.toString('latin1', 8, 64));
+export async function jpeg(b) {
+  if (process.platform !== 'darwin' || !isHeic(b)) return null; let d = '';
+  try { d = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'foki-heic-')); const a = path.join(d, 'a.heic'), z = path.join(d, 'z.jpg'); await fs.promises.writeFile(a, b, { mode: 0o600 }); await new Promise((yes, no) => execFile('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', a, '--out', z], { timeout: 30000 }, e => e ? no(e) : yes())); return await fs.promises.readFile(z); } catch (e) { console.error('[heic]', e.message); return null; } finally { if (d) await fs.promises.rm(d, { recursive: true, force: true }).catch(() => { }); }
 }
 export async function bytes(f) { const b = await fs.promises.readFile(f.at); return f.b64 ? Buffer.from(JSON.parse(b.toString('utf8')).b64 || '', 'base64') : b; }

@@ -385,7 +385,7 @@ let db=null,mcp=null,ideas=[],items=[],loaded=false,cur=null,skipped=[],edits={}
 const teach=x=>x.status==='rejected'&&x.note&&!x.learned;
 const waiting=()=>items.filter(x=>teach(x)||x.status==='context'||x.status==='approved'&&x.kind!=='you').concat(ideas.filter(x=>x.status==='new')),recent=x=>x.sent&&Date.now()-Date.parse(x.sent)<6e5;
 const LABEL={open:'Open',approved:'Waits for an agent',context:'Waits for the changes',waiting:'Waits for an opinion',delegated:'Given to a person',running:'Agent works on it',done:'Done',failed:'Needs you',rejected:'Rejected',new:'Waits for an agent'};
-const vpaths=x=>[...new Set([x.link,...(Array.isArray(x.files)?x.files:[])].filter(p=>typeof p==='string'&&/\.(pdf|png|jpe?g|gif|webp|heic|md|txt|csv|docx?|xlsx?|pptx?)$/i.test(p)&&!/^[a-z][\w+.-]+:/i.test(p)))].slice(0,12),allDocs=x=>[...(x.docs||[]),...(x.isIdea?[]:vpaths(x).map(p=>({name:p.split('/').pop(),path:p,url:'/_file/'+x.id+'?p='+encodeURIComponent(p),pages:/\.(png|jpe?g|gif|webp)$/i.test(p)?['/_file/'+x.id+'?p='+encodeURIComponent(p)]:[]})))];
+const vpaths=x=>[...new Set([x.link,...(Array.isArray(x.files)?x.files:[])].filter(p=>typeof p==='string'&&/\.(pdf|png|jpe?g|gif|webp|heic|md|txt|csv|docx?|xlsx?|pptx?)$/i.test(p)&&!/^[a-z][\w+.-]+:/i.test(p)))].slice(0,12),allDocs=x=>[...(x.docs||[]),...(x.isIdea?[]:vpaths(x).map(p=>({name:p.split('/').pop(),path:p,url:'/_file/'+x.id+'?p='+encodeURIComponent(p),pages:/\.(png|jpe?g|gif|webp|heic)$/i.test(p)?['/_file/'+x.id+'?p='+encodeURIComponent(p)]:[]})))];
 const blob=u=>/^\/_file\/[\w-]+\?p=[^\s"'<>]+$/.test(u||'')?u:/^\/_blob\/[\w-]+$/.test(u||'')?u:'',webUrl=u=>/^https:\/\//.test(u||'')?u:'',grow=()=>{const d=$('draft');d.style.height='auto';d.style.height=d.scrollHeight+4+'px'};
 const ref=x=>x.isIdea?'ideas/'+x.id:'items/'+x.id;
 const txt=(id,v)=>{$(id).textContent=v||''};
@@ -563,7 +563,7 @@ function openDoc(d,x){docEnd();const no=docNo,P=$('dPages'),pages=(d.pages||[]).
     let left=pages.length;const none=()=>{if(no!==docNo)return;
       if(ready.pdf||ready.word)return note('This window cannot show the file. Press "Download '+(ready.pdf?'PDF':'Word')+'" to read it.');
       const u=blob(d.file)||webUrl(d.file);if(u&&!d.pdf){const l=nel('a','pbtn',blob(u)?'Download the file':'Open the file');l.href=u;l.target='_blank';l.rel='noopener';if(blob(u))l.download=d.name||'';return note(blob(u)?'This type of file does not open here.':'This file is on another page.',l)}
-      if(d.url){if(/\.(pdf|png|jpe?g|gif|webp)$/i.test(d.path))return note('This file is not in the vault any more: '+d.path);const md=/\.md$/i.test(d.path),l=nel('a','pbtn',md?'Open in Obsidian':'Download the file');l.href=md?noteUrl(d.path):d.url;if(!md)l.download=d.name;return note(md?'This is a note of your vault.':'This type of file does not open here.',l)}
+      if(d.url){if(/\.(pdf|png|jpe?g|gif|webp|heic)$/i.test(d.path))return note('This file is not in the vault any more: '+d.path);const md=/\.md$/i.test(d.path),l=nel('a','pbtn',md?'Open in Obsidian':'Download the file');l.href=md?noteUrl(d.path):d.url;if(!md)l.download=d.name;return note(md?'This is a note of your vault.':'This type of file does not open here.',l)}
       if(!x)return note('This file is not on this computer.');
       const b=nel('button','pbtn','Add the file');b.type='button';b.onclick=()=>docAdd(d,x,b);note('This file is not on this computer. If you have it, add it again.',b)};
     if(!left)return none();
@@ -911,7 +911,7 @@ function addFiles(L,toCard){const x=toCard&&cur,id=x?'err':'cerr';if(!L.length)r
 async function takeFiles(x){const F=files(x),L=[];if(!F.length)return{};for(const f of F)L.push({...await putFile(f),mine:true});return{docs:[...(x.docs||[]),...L]}}
 const noFile=e=>e?.message?String(e.message).slice(0,200):'The file was not stored. Try again.',sendDocs=x=>(x.docs||[]).filter(d=>!d.mine);
 async function putFile(f){if(!assets)throw{message:'The file was not stored. Reload the page.'};if(f.size>32*1048576)throw{message:fileName(f)+' is larger than 32 MB.'};const a=await assets.upload(f),u=a.url||'/_blob/'+a.id,n=fileName(f).replace(/\.[a-z0-9]+$/i,''),t=a.contentType||f.type||'';
-  const r=relOf(f).split('/').map(s=>fileName({name:s}));return{name:n,orig:r.length>1?r.join('/'):fileName(f),...(r.length>1?{dir:r[0]}:{}),asset:a.id,added:new Date().toISOString(),...(/pdf/.test(t)?{pdf:u}:/^image\//.test(t)?{pages:[u],file:u}:{file:u})}}
+  const jp=s=>/jpeg/.test(t)?s.replace(/\.hei[cf]$/i,'.jpg'):s,r=relOf(f).split('/').map(s=>fileName({name:s}));return{name:n,orig:jp(r.length>1?r.join('/'):fileName(f)),...(r.length>1?{dir:r[0]}:{}),asset:a.id,added:new Date().toISOString(),...(/pdf/.test(t)?{pdf:u}:/^image\//.test(t)?{pages:[u],file:u}:{file:u})}}
 function lFiles(){chips($('lfiles'),lpend,L=>{lpend=L;lFiles()});$('comp').classList.toggle('hasf',!!lpend.length)}
 let lwho='agent',lastN=0;try{lwho=localStorage.getItem('lwho')==='me'?'me':'agent'}catch{}
 const lStart=()=>{if(mcp&&can!==false)fireAt=Date.now()+3000;bar()},lUp=(x,p)=>db.doc('items/'+x.id).update({at:new Date().toISOString(),...p}).then(()=>true,()=>{txt('cerr','This was not saved. Try again.');$('cerr').hidden=false;return false});

@@ -46,6 +46,7 @@ An agent often needs a picture, a document or a folder to do its work well.
 - **On a card:** press "+" beside the note, or the folder. You can also drop files and folders on the card, or paste a picture into the note. Then press "Something is wrong", "Ask for changes" or "Approve". The agent reads your files first.
 - **On a new task:** do the same in the field at the bottom.
 - One card takes up to 100 files, each up to 32 MB. Foki stores a copy in your vault. Hidden files in a folder stay out.
+- A HEIC photo of an iPhone becomes a JPEG copy on a Mac, so that you and the agent can see it.
 - Files that you add to a card never go out with an email. If you want to send one, write it in the note.
 - A card that changes a repository takes no files.
 - With Claude Code, agents see pictures and PDF files. An agent of a model with an API key reads only text files.
