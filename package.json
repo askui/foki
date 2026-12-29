@@ -1,7 +1,7 @@
 {
   "name": "foki",
   "productName": "Foki",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "One list where you approve the work of your AI agents. Runs on your computer, with your own model and your own MCP servers.",
   "license": "MIT",
   "author": "askui GmbH",
@@ -16,7 +16,7 @@
     "start": "node server/server.mjs --open",
     "server": "node server/server.mjs",
     "app": "electron .",
-    "test": "node scripts/selftest.mjs && node scripts/test-code.mjs && node scripts/test-sync.mjs",
+    "test": "node scripts/selftest.mjs && node scripts/test-documents.mjs && node scripts/test-code.mjs && node scripts/test-sync.mjs",
     "test:phone": "node scripts/phonetest.mjs",
     "dist": "electron-builder --publish never"
   },

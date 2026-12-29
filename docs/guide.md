@@ -12,6 +12,7 @@
 - [Numbers](#numbers)
 - [Give work to a person](#give-work-to-a-person)
 - [Waiting](#waiting)
+- [Offers, contracts and files to send](#offers-contracts-and-files-to-send)
 - [Tests with AskUI Desktop](#tests-with-askui-desktop)
 - [Foki on your iPhone](#foki-on-your-iphone)
 - [Changes and drafts](#changes-and-drafts)
@@ -200,6 +201,41 @@ If the app made a draft in Gmail, it asks Gmail every 10 minutes what happened w
 - **Open** goes to the document or the email.
 - **Remind** starts an agent that writes an email. It comes to Decide. You read it and send it.
 - **Stop waiting** hides the entry. You can show hidden entries again.
+
+## Offers, contracts and files to send
+
+The tab "Documents" is on the page Deals. Without a CRM, "Documents" has its own place in the sidebar after the setup.
+
+### Set it up
+
+1. Press "Set up" and choose three folders in your vault: files to send, Word templates, and documents for clients.
+2. Put a Word file into the folder of the templates. Write each field as `{{name}}`. Foki knows some names, for example `{{client_name}}`, `{{client_street}}`, `{{client_city}}`, `{{contact}}`, `{{date}}`, `{{start}}`, `{{end}}`, `{{term_months}}`, `{{ref}}`, `{{rev}}` and `{{total}}`. Each other name becomes a field of the form.
+3. A line that starts with `{{?name}}` goes away if this field is empty.
+4. For products, make one row in a table with `{{item}}`, `{{item_text}}`, `{{item_qty}}`, `{{item_price}}` and `{{item_amount}}`. Foki repeats the row for each product.
+
+The price list, the names of the templates and the discounts are in the document `meta/docset` of your vault. An agent can write the first version for you. After that, you change prices with "Price list".
+
+### Make a document
+
+1. Press "New document". Choose the client and the kind of document.
+2. Foki fills in what it knows and shows where each value comes from. An empty field stays empty. "An agent finds the details" looks for them and gives suggestions with a source.
+3. Write the quantities. Foki counts the prices and the discounts from your list. A price that you write yourself has a dotted line.
+4. Press "Make the document". You get a Word file and a PDF in the folder of the client.
+5. Press "Send to the client". The email with the PDF becomes a card in Decide. It goes out only after you approve it.
+
+Foki needs Microsoft Word or LibreOffice for the PDF. On a Mac, Word asks one time for access to a folder. Press "Select" and then "Grant Access".
+
+A document that you sent does not change any more. "New revision" makes the next one and shows what changed. "Add the signed PDF" stores the signed file next to it. Foki never signs.
+
+### Files to send
+
+"To send" shows your decks and flyers. Choose one or more, then press "Send" or "Download". If you connect a page in Notion, "Get the latest from Notion" gets the files of this page, also files that the page links in Google Drive. A file that you changed in the vault stays. Foki then shows that Notion has another version, and you choose.
+
+A repository can also build a deck for a client with GitHub Actions. It then shows below "New document". The entry is in `builds` of `meta/docset`.
+
+### Files in a report
+
+If a report or a result names a file of your vault, the file shows at the top. Press it to open or download it.
 
 ## Tests with AskUI Desktop
 
