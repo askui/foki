@@ -28,7 +28,7 @@ const inData = (...p) => path.join(vaults.data(), ...p), dbDir = () => inData('d
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 let config = vaults.load(), PORT = 4774; const loadConfig = () => vaults.load();
 const settings = makeSettings({ vaults, getConfig: () => config, reload: () => { config = loadConfig(); }, mcpFile: () => path.join(vaults.here(vaults.cur()?.id), 'mcp.json'), runs: () => config.runs, startSample, openVault, nextRun: c => nextRun(c), code: () => code, callback: () => 'http://localhost:' + PORT + '/oauth/callback', claude: claudeCode });
-const tests = makeTests({ key: () => settings.askui(), call: (...a) => settings.call(...a) });
+const tests = makeTests({ key: () => settings.askui(), call: (...a) => settings.call(...a), callWith: (...a) => settings.callWith(...a) });
 function claudeCode() { const command = findCommand(config.agent.command); return /^claude(\.\w+)?$/.test(path.basename(command)) ? { command, cwd: fs.existsSync(workspace()) ? workspace() : HOME } : null; }
 function startSample() { const root = path.join(HOME, 'sample'), d = path.join(root, 'db'); fs.rmSync(root, { recursive: true, force: true }); for (const n of ['blobs', 'logs']) fs.mkdirSync(path.join(root, n), { recursive: true }); state.sample = {}; for (const [k, v] of Object.entries(sampleDocs())) { const f = path.join(d, k + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); } }
 const sender = makeSender({ claude: claudeCode, logFile: () => inData('sent.json') });

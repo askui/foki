@@ -257,6 +257,8 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
       if (!def || def.url !== hit[1].url) throw bad('This sign-in is not known. Start it again in Tools.'); if (q.get('error') || !q.get('code')) throw bad('The sign-in was stopped.');
       writeKeys(s => { delete s.oauth[hit[0]].state; }); await finishSignIn(hit[0], def, q.get('code'), callback()); await openNew(hit[0]); return hit[0];
     },
+    // One call with its own process and with other values of the environment. Nothing of it stays open.
+    async callWith(key, tool, args, env) { const def = servers()[key]; if (!def || isOff(key)) throw Object.assign(new Error('This tool is not connected.'), { code: 'not_connected' }); const { client: c } = await connect(key, { ...def, env: { ...(def.env || {}), ...env } }); try { return await c.callTool({ name: tool, arguments: args || {} }); } finally { await c.close().catch(() => { }); } },
     async call(key, tool, args) { // a tool call of the app itself
       if (!servers()[key]) throw Object.assign(new Error('No tool server "' + key + '" is connected. Add it in Tools.'), { code: 'not_connected' });
       if (!clients.get(key)) await open(key, false); const c = clients.get(key);

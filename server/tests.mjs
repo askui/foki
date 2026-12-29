@@ -6,10 +6,10 @@ const json = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch
 const human = n => { const t = String(n).replace(/[_-]+/g, ' ').trim(); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
 const STATES = ['PASSED', 'WARNING', 'FAILED', 'BROKEN', 'UNCLEAR', 'SKIPPED', 'BLOCKED'], ORDER = ['FAILED', 'BROKEN', 'UNCLEAR', 'BLOCKED', 'WARNING', 'SKIPPED', 'PASSED'];
 
-export function makeTests({ key, call }) {
+export function makeTests({ key, call, callWith }) {
   const done = new Map(); // a finished run does not change
-  const ask = async (tool, args = {}) => {
-    const r = await call(key(), tool, args), t = (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n'); if (r.isError) throw new Error(t.slice(0, 300) || 'AskUI Desktop did not answer.');
+  const ask = async (tool, args = {}, env) => {
+    const r = await (env ? callWith(key(), tool, args, env) : call(key(), tool, args)), t = (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n'); if (r.isError) throw new Error(t.slice(0, 300) || 'AskUI Desktop did not answer.');
     try { return JSON.parse(t); } catch { throw new Error('The answer of AskUI Desktop was not clear. Update AskUI Desktop.'); }
   };
   const title = (dir, file, name) => { const f = path.resolve(dir, String(file || '')); if (file && f.startsWith(path.resolve(dir) + path.sep) && f.endsWith('.md')) try { const m = /^#\s+(.+)$/m.exec(fs.readFileSync(f, 'utf8').slice(0, 2000)); if (m) return m[1].trim().slice(0, 120); } catch { } return human(name); };
@@ -31,7 +31,9 @@ export function makeTests({ key, call }) {
   // The person starts a plan. Only a project and a plan that AskUI Desktop knows.
   async function start(project, plan) {
     if (!key()) throw new Error('AskUI Desktop is not connected.'); if (!(await ask('list_projects')).some(p => p.path === project)) throw new Error('AskUI Desktop does not know this project.');
-    const l = await ask('list_plans', { project }); if (!(Array.isArray(l) ? l : l.data || []).some(x => (x?.name || x) === plan)) throw new Error('This test plan does not exist any more.'); const r = await ask('start_run', { project, plan, queue: true }); return { ok: true, runs: (r.runs || []).length };
+    const l = await ask('list_plans', { project }); if (!(Array.isArray(l) ? l : l.data || []).some(x => (x?.name || x) === plan)) throw new Error('This test plan does not exist any more.'); let r; const a = { project, plan, queue: true };
+    // On a Mac, the run service listens in the temporary folder of the program that started it. If a program without TMPDIR started it, that is /tmp. Then nothing started, and Foki asks there.
+    try { r = await ask('start_run', a); } catch (e) { if (process.platform === 'win32' || !callWith || !/run service/i.test(e.message) || !/did not answer/i.test(e.message)) throw e; r = await ask('start_run', a, { TMPDIR: '/tmp' }).catch(() => { throw e; }); } return { ok: true, runs: (r.runs || []).length };
   }
   // The daily run gets the tests of the last day that did not pass.
   async function text() {
