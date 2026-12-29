@@ -1,9 +1,9 @@
 // The door for a phone. It is a second server, only for the phones that the person connected, and it is off at the start.
-// The main server still answers only this computer. This door does not pass a request on to it: it has two addresses, /pair and /sync, and a short list of actions.
+// The main server still answers only this computer. This door does not pass a request on to it: it has three addresses, /pair, /sync and /file, and a short list of actions. /file gives only the files that an open card names.
 // If the person wants it, a phone that is far away uses an encrypted folder in iCloud Drive for the same changes. The computer opens nothing to the internet.
 // A phone never sends a message, never uses a tool and never changes a setting. It can start a run of this vault, with the text and the limits that the run has on the computer. A card that sends something waits for a press on the computer.
 import https from 'node:https'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto';
-import { HOME, writePrivate } from './store.mjs'; import { qr, qrPath } from './qr.mjs';
+import { HOME, writePrivate } from './store.mjs'; import { qr, qrPath } from './qr.mjs'; import { bytes } from './files.mjs';
 
 const FILE = path.join(HOME, 'phone.json'), sha = s => crypto.createHash('sha256').update(s).digest('hex'), same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b)), bad = (m, status = 400) => Object.assign(new Error(m), { status });
 const read = () => { try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); return { devices: [], done: [], ...d }; } catch { return { devices: [], done: [] }; } }, save = d => writePrivate(FILE, JSON.stringify(d, null, 1));
@@ -65,13 +65,15 @@ const stepsOf = l => (Array.isArray(l) ? l : []).slice(0, 50).map(c => ({ t: cut
 const noteOf = x => String(x.memo || (x.after && x.after !== x.title ? String(x.after).startsWith(x.title + '\n') ? String(x.after).slice(String(x.title).length + 1).trim() : x.after : ''));
 const task = x => ({ id: x.id, title: cut(x.title, 300), memo: cut(noteOf(x), 4000), when: cut(x.when, 10), time: cut(x.time, 5), due: cut(x.due, 10), eve: !!x.eve, high: +x.rank === 1, check: stepsOf(x.check), repeats: !!x.rep, goal: /^(none)?$/.test(x.goal || x.goalProposed || '') ? '' : cut(String(x.goal || x.goalProposed), 80), private: !!x.private, at: cut(x.at, 40), rev: +x.rev || 1 });
 
-export function makePhone({ list, readDoc, writeDoc, vault, work, crm = () => false, currency = () => 'EUR', runs = () => [], start = async () => { }, log = () => { } }) {
+export function makePhone({ files = () => [], list, readDoc, writeDoc, vault, work, crm = () => false, currency = () => 'EUR', runs = () => [], start = async () => { }, log = () => { } }) {
   let server = null, pair = null, error = '', tries = 0; const seen = new Map();
   const items = () => list('items').map(d => ({ ...d.data, id: d.id })).filter(x => !x.work);
   let dealMem = { at: 0, id: '', l: [] }; // the details of the deals are many files, so they are read again only every 20 seconds
   const deals = () => { if (!crm()) return []; const id = vault().id; if (Date.now() - dealMem.at > 2e4 || dealMem.id !== id) dealMem = { at: Date.now(), id, l: (readDoc('meta', 'deals')?.deals || []).filter(d => d?.slug && !d.removed && !/^Closed/.test(d.stage || '')).slice(0, 100).map(d => { let f = null; try { f = /^[\w.-]+$/.test(d.slug) ? readDoc('deals', d.slug) : null; } catch { } return deal(d, f, currency()); }) };
     const l = readDoc('meta', 'company')?.stages, S = (Array.isArray(l) && l.length > 1 ? l : ['New', 'Qualified', 'Proposal', 'Negotiation']).map(String), at = d => { const i = S.indexOf(d.stage); return i < 0 ? S.length : i; }; return dealMem.l.map((d, i) => [d, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map(x => x[0]); };
   const orderOf = () => { const l = readDoc('meta', 'taskorder')?.ids; return (Array.isArray(l) ? l : []).filter(i => typeof i === 'string' && i.length <= 80).slice(0, 2000); }; // the order that the person made by hand
+  const shown = (L, now = new Date().toISOString()) => L.filter(x => open(x) && !(x.later > now)), filed = x => files(x).filter(f => !/[\\/][^\\/]*confidential[^\\/]*[\\/]/i.test(f.at)); // a confidential folder stays on the computer
+  const wanted = () => shown(items()).flatMap(filed); // the files that the phone can open now
   function state() {
     const now = new Date().toISOString(), L = items(), d = readDoc('meta', 'direction') || {}, H = readDoc('meta', 'krhist')?.hist || {}, M = readDoc('meta', 'metrics') || {}, N = readDoc('meta', 'numbers') || {};
     const tile = id => { for (const s of Array.isArray(N.sections) ? N.sections : []) for (const b of Array.isArray(s.blocks) ? s.blocks : []) for (const t of b?.type === 'hero' ? [b] : b?.type === 'tiles' && Array.isArray(b.items) ? b.items : []) if (t?.k && s.id + '|' + t.k === id) return t; return null; };
@@ -81,7 +83,7 @@ export function makePhone({ list, readDoc, writeDoc, vault, work, crm = () => fa
       const tasks = L.filter(x => (x.goal || x.goalProposed) === g.id && x.status !== 'rejected').sort((x, y) => (x.status === 'done') - (y.status === 'done') || String(y.at).localeCompare(String(x.at))).slice(0, 8).map(x => ({ id: x.id, title: cut(x.title, 200), state: x.status === 'done' ? 'done' : /^(approved|running|context)$/.test(x.status) ? 'working' : x.status === 'failed' ? 'stuck' : 'open' }));
       return { id: String(g.id), obj: String(g.obj || ''), name: cut(g.name, 200), target: cut(String(g.target ?? ''), 60), by: cut(g.by, 10), value: cut(v, 60), date: cut(n?.date, 10), share: p == null ? null : Math.max(0, Math.round(p)), low: !!low(g), hand: hand || !g.src && !g.tile, source: cut(hand ? 'You enter this number.' : g.tile ? '"' + g.tile.split('|').slice(1).join('|') + '" on the page Numbers. ' + (n?.source || '') : [g.from && 'From ' + g.from + '.', n?.source || g.rule].filter(Boolean).join(' '), 600), hist, tasks };
     });
-    return { vault: vault(), now, notes: true, runs: runs(), clients: clients(N), deals: deals(), order: orderOf(), cards: L.filter(x => open(x) && !(x.later > now)).map(x => view(x, L)), tasks: L.filter(todo).map(task), numbers: figures(readDoc('meta', 'numbers')), vision: cut(d.vision, 600), goals: [{ id: 'end', text: cut(d.end, 600) }, ...(Array.isArray(d.objectives) ? d.objectives : []).map(o => ({ id: String(o.id), text: cut(o.text, 400), detail: cut(o.detail, 1000), by: cut(o.by, 10) }))].filter(o => o.text).map(o => ({ ...o, results: goals.filter(g => g.obj === o.id) })).concat((l => l.length ? [{ id: 'other', text: 'Other key results', results: l }] : [])(goals.filter(g => g.obj !== 'end' && !(Array.isArray(d.objectives) ? d.objectives : []).some(o => String(o.id) === g.obj)))) };
+    return { vault: vault(), now, notes: true, runs: runs(), clients: clients(N), deals: deals(), order: orderOf(), cards: shown(L, now).map(x => { const f = filed(x); return { ...view(x, L), ...(f.length ? { files: f.map(({ name, ext, size, v }) => ({ name, ext, size, v })) } : {}) }; }), tasks: L.filter(todo).map(task), numbers: figures(readDoc('meta', 'numbers')), vision: cut(d.vision, 600), goals: [{ id: 'end', text: cut(d.end, 600) }, ...(Array.isArray(d.objectives) ? d.objectives : []).map(o => ({ id: String(o.id), text: cut(o.text, 400), detail: cut(o.detail, 1000), by: cut(o.by, 10) }))].filter(o => o.text).map(o => ({ ...o, results: goals.filter(g => g.obj === o.id) })).concat((l => l.length ? [{ id: 'other', text: 'Other key results', results: l }] : [])(goals.filter(g => g.obj !== 'end' && !(Array.isArray(d.objectives) ? d.objectives : []).some(o => String(o.id) === g.obj)))) };
   }
   // One change of the phone. "at" and "rev" are the version that the person saw. If the card is different now, nothing happens.
   // "mine" says that the version on the computer comes from this phone: then a second change without a new copy in between is fine.
@@ -124,6 +126,13 @@ export function makePhone({ list, readDoc, writeDoc, vault, work, crm = () => fa
     if (out.some(o => !o.later)) { d.done = d.done.slice(-1000); save(d); } if (agent) work(); return { results: out, state: state() };
   }
 
+  // The files of the open cards, encrypted, for a phone that is far away. A file that no open card names any more goes away.
+  async function fileBox(v, box) {
+    const name = f => 'file-' + derive(v.hash, 'file-' + f.v).subarray(0, 12).toString('hex') + '.foki'; let left = 40 * 1048576; const L = wanted().filter(f => f.size <= 8 * 1048576 && (left -= f.size) >= 0), keep = new Set(L.map(name)), have = (await fs.promises.readdir(box).catch(() => [])).filter(f => /^\.?file-[0-9a-f]{24}\.foki/.test(f));
+    for (const f of have) if (!keep.has(f.replace(/^\./, '').replace(/\.icloud$/, ''))) await fs.promises.rm(path.join(box, f), { force: true }); const old = new Set(have.map(f => f.replace(/^\./, '').replace(/\.icloud$/, '')));
+    for (const f of L) if (!old.has(name(f))) { const b = await bytes(f).catch(() => null); if (!b) continue; await fs.promises.mkdir(box, { recursive: true }); await fs.promises.writeFile(path.join(box, name(f)), seal(v.hash, 'file', { v: f.v, b64: b.toString('base64') }), { mode: 0o600 }); }
+  }
+
   // One look into the box: take the changes of the phone, then leave a new copy if something changed.
   let boxT = null, looking = false, turn = 0; const mem = new Map();
   async function look() {
@@ -133,6 +142,7 @@ export function makePhone({ list, readDoc, writeDoc, vault, work, crm = () => fa
         if (!(await fs.promises.stat(CLOUD).catch(() => null))) continue; // no iCloud Drive on this computer
         const box = boxOf(v), m = mem.get(v.id) || {}; mem.set(v.id, m); let news = false; const st = await fs.promises.stat(path.join(box, 'phone.foki')).catch(() => null);
         if (st && m.was !== st.mtimeMs + '|' + st.size && st.size < 4e6) { const raw = await fs.promises.readFile(path.join(box, 'phone.foki')).catch(() => null); if (raw) { m.was = st.mtimeMs + '|' + st.size; try { const b = unseal(v.hash, 'phone', raw); if (!read().devices.some(x => x.id === v.id)) continue; if (Array.isArray(b.changes) && b.changes.length) { sync(v, { changes: b.changes }); news = true; } if (b.at) seen.set(v.id, String(b.at).slice(0, 40)); } catch { log(v.name + ': a file in iCloud is not from this phone'); } } }
+        if (turn % 3 === 1) await fileBox(v, box);
         if (!news && m.sum && turn % 3) continue; const s = state(), results = read().done.filter(x => x.key.startsWith(v.id + ':')).slice(-200).map(({ key, ok, error, item, n }) => ({ id: key.slice(v.id.length + 1), ok, error, item, n })), sum = sha(JSON.stringify([{ ...s, now: '' }, results])); if (sum === m.sum && fs.existsSync(path.join(box, 'state.foki'))) continue;
         await fs.promises.mkdir(box, { recursive: true }); const tmp = path.join(HOME, 'box-' + v.id + '.tmp'), to = path.join(box, 'state.foki'); await fs.promises.writeFile(tmp, seal(v.hash, 'computer', { results, state: s }), { mode: 0o600 }); await fs.promises.rename(tmp, to).catch(async () => { await fs.promises.copyFile(tmp, to); await fs.promises.rm(tmp, { force: true }); }); m.sum = sum;
       }
@@ -149,6 +159,7 @@ export function makePhone({ list, readDoc, writeDoc, vault, work, crm = () => fa
       }
       const t = sha(/^Bearer ([\w-]{20,100})$/.exec(req.headers.authorization || '')?.[1] || crypto.randomBytes(8).toString('hex')), dev = read().devices.find(d => same(d.hash, t)); if (!dev) return answer(res, 401, { error: 'This phone is not connected any more.' });
       if (req.url === '/sync') { const b = await body(req); if (!read().devices.some(d => d.id === dev.id)) return answer(res, 401, { error: 'This phone is not connected any more.' }); seen.set(dev.id, new Date().toISOString()); if (typeof b.cloud === 'string' && b.cloud !== (dev.cloud || '') && (!b.cloud || cloudOk(b.cloud))) { emptyBox(dev); const d = read(), v = d.devices.find(x => x.id === dev.id); v.cloud = b.cloud; save(d); mem.delete(dev.id); dev.cloud = b.cloud; } return answer(res, 200, { ...sync(dev, b), cloud: dev.cloud || '' }); }
+      if (req.url === '/file') { const b = await body(req), f = wanted().find(f => f.v === b.v); if (!f) return answer(res, 410, { error: 'This file changed or its card is closed. Look at the card again.' }); return answer(res, 200, { v: f.v, b64: (await bytes(f)).toString('base64') }); }
       answer(res, 404, { error: 'not found' });
     } catch (e) { if (!res.headersSent) answer(res, e.status || 500, { error: e.status ? e.message : 'Your computer had an error.' }); }
   }

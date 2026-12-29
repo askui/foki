@@ -78,6 +78,19 @@ import UIKit
     }
     func forget() { box?.clear(); noCloud(); door?.end(); door = nil; Keychain.clear(); Disk.clear(); computer = nil; saved = Saved(); last = nil; near = false; planned = nil; UNUserNotificationCenter.current().removeAllPendingNotificationRequests(); UNUserNotificationCenter.current().setBadgeCount(0) }
 
+    private var loads: [String: Task<URL?, Never>] = [:]
+    /// A file of a card: from the phone, from the computer in the same network, or from iCloud. Nil if the phone does not reach it.
+    func file(_ p: Paper) async -> URL? {
+        if let t = loads[p.v] { return await t.value }
+        let t = Task { () -> URL? in
+            if let u = Disk.paper(p), FileManager.default.fileExists(atPath: u.path) { return u }; guard p.good, let c = computer else { return nil }; struct Ask: Encodable { var v: String }
+            var b: Data?; if near { let d = door ?? Door(fingerprint: c.fingerprint); door = d; if let (r, _): (PaperData, String) = try? await d.post("/file", Ask(v: p.v), to: c), r.v == p.v { b = Data(base64Encoded: r.b64) } }
+            if b == nil, let x = box { b = await Task.detached { x.file(p.v) }.value }
+            guard let b, computer?.token == c.token else { return nil }; return try? Disk.keep(b, p)
+        }
+        loads[p.v] = t; let u = await t.value; loads[p.v] = nil; return u
+    }
+
     func sync() async {
         guard let c = computer, !busy else { return }; if last != nil, Date() >= wait { last = nil; moved = nil }
         struct Ask: Encodable { var changes: [Change]; var cloud: String? }
@@ -88,7 +101,7 @@ import UIKit
             let (a, host): (Answer, String) = try await d.post("/sync", Ask(changes: out, cloud: folder), to: c)
             guard computer?.token == c.token else { return }
             if c.hosts.first != host { var n = c; n.hosts = [host] + c.hosts.filter { $0 != host }; if Keychain.save(n) { computer = n } }
-            let no = saved.take(a); near = true; write(); remind()
+            let no = saved.take(a); near = true; write(); remind(); Disk.tidy(saved.state?.cards ?? [])
             tell(no); strange = !(folder ?? "").isEmpty && a.cloud != folder && !(folder == "drive" && a.cloud == nil)
         } catch DoorError.removed { forget(); message = "Your computer removed this phone. Connect it again." } catch DoorError.refused(let t) { near = false; message = t } catch { near = false }
     }

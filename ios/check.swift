@@ -15,17 +15,21 @@ let (w, host): (Welcome, String) = try await door.post("/pair", Code(code: code,
 var c = c0; c.token = w.token
 ok("the phone connects at \(host.hasSuffix(".local") ? "a name" : "an address")", !w.token.isEmpty)
 var s = Saved(state: w.state)
-ok("the cards are there", w.state.vault.name == "ws" && s.cards.map(\.id) == ["A-1", "A-2", "A-3"] && s.tasks.map(\.id) == ["T-1"])
+ok("the cards are there", w.state.vault.name == "ws" && s.cards.map(\.id) == ["A-1", "A-2", "A-3", "A-4"] && s.tasks.map(\.id) == ["T-1"])
 let v = w.state.vault.id, x = s.cards[0]
 s.queue = [Change(vault: v, act: "approve", item: x.id, title: x.title, at: x.at, rev: x.rev), Change(vault: v, act: "approve", item: "A-2", title: "Mail", at: s.cards[1].at, rev: 1), Change(vault: v, act: "add", title: "Buy paper", text: "Buy paper", who: "me"), Change(vault: v, act: "later", item: "A-3", title: "Wait", at: s.cards[2].at, rev: 1, when: Day.work())]
-ok("a decided card leaves the phone at once", s.cards.isEmpty && s.added.count == 1)
+ok("a decided card leaves the phone at once", s.cards.map(\.id) == ["A-4"] && s.added.count == 1)
 ok("the numbers are there, without the private ones", w.state.numbers?.map(\.title) == ["Company"] && w.state.numbers?[0].rows.map(\.v) == ["12"] && w.state.numbers?[0].rows[0].s == "From the test")
 let file = try JSONEncoder().encode(s); s = try JSONDecoder().decode(Saved.self, from: file); ok("the queue survives a restart of the app", s.queue.count == 4)
 let again = s.queue
 let (a, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); let no = s.take(a)
-ok("the computer takes the decision and the task, and refuses a message", no.count == 1 && no[0].0.item == "A-2" && s.queue.isEmpty && s.cards.map(\.id) == ["A-2"] && s.tasks.count == 2)
+ok("the computer takes the decision and the task, and refuses a message", no.count == 1 && no[0].0.item == "A-2" && s.queue.isEmpty && s.cards.map(\.id) == ["A-2", "A-4"] && s.tasks.count == 2)
 ok("a card for later leaves the computer list too, until the next workday", !s.cards.contains { $0.id == "A-3" } && ![1, 7].contains(Calendar.current.component(.weekday, from: Day.date(Day.work())!)) && Day.work(after: Day.date("2027-01-01")!) == "2027-01-04")
-let mail = s.cards[0]; s.queue = [Change(vault: v, act: "draft", item: "A-2", title: "Mail", at: mail.at, rev: mail.rev)]; let (e, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("the phone can ask for a draft of an email", mail.mail == true && s.take(e).isEmpty && s.cards.isEmpty)
+let paper = s.cards[0].files?.first; ok("a card names its PDF, and not a file outside the vault or in a hidden folder", paper?.ext == "pdf" && paper?.name == "Card" && s.cards[0].files?.count == 1 && paper!.good)
+do { struct V: Encodable { var v: String }; let (f, _): (PaperData, String) = try await door.post("/file", V(v: paper!.v), to: c); ok("the phone gets the PDF", f.v == paper!.v && Data(base64Encoded: f.b64)?.starts(with: Data("%PDF-".utf8)) == true)
+    do { let _: (PaperData, String) = try await door.post("/file", V(v: "../../Card.pdf"), to: c); ok("the phone cannot ask for another file", false) } catch { ok("the phone cannot ask for another file", true) }
+    var c2 = c; c2.token = String(repeating: "b", count: 43); do { let _: (PaperData, String) = try await door.post("/file", V(v: paper!.v), to: c2); ok("another phone gets no file", false) } catch { ok("another phone gets no file", error as? DoorError == .removed) } }
+let mail = s.cards[0]; s.queue = [Change(vault: v, act: "draft", item: "A-2", title: "Mail", at: mail.at, rev: mail.rev)]; let (e, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("the phone can ask for a draft of an email", mail.mail == true && s.take(e).isEmpty && s.cards.map(\.id) == ["A-4"])
 let (b, _): (Answer, String) = try await door.post("/sync", Ask(changes: again), to: c); ok("the same changes again do nothing", b.state.tasks.count == 2)
 // goals
 let goal = b.state.goals.first { $0.id == "o1" }, k1 = goal?.results.first { $0.id == "k1" }, k2 = goal?.results.first { $0.id == "k2" }
@@ -98,12 +102,13 @@ let two = s.tasks.filter { $0.part(Day.today) == .any }.prefix(2).map(\.id); if 
     ok("the computer takes the order and the evening", s.take(n5).isEmpty && s.state?.order == [two[1], two[0]] && s.tasks.first { $0.id == two[1] }?.part(Day.today) == .evening)
 } else { ok("there are two tasks for the order", false) }
 
+let far0 = s.state?.cards.flatMap { $0.files ?? [] }.first
 // over iCloud Drive: here a normal folder
 let docs = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("Foki"), box = Box(token: c.token, documents: docs)
 func wait(_ f: () -> Bool) async -> Bool { for _ in 0..<60 { if f() { return true }; try? await Task.sleep(for: .milliseconds(300)) }; return false }
 let _: (Answer, String) = try await door.post("/sync", Ask(changes: [], cloud: "drive"), to: c)
 ok("the computer leaves a copy in iCloud", await wait { ((try? box.get()) ?? nil)?.state.tasks.contains { $0.title == "Fourth" } == true })
-let files = try FileManager.default.contentsOfDirectory(at: box.folder, includingPropertiesForKeys: nil); let raw = try Data(contentsOf: files[0]); ok("the copy is encrypted", files.count == 1 && raw.range(of: Data("Fourth".utf8)) == nil)
+let files = try FileManager.default.contentsOfDirectory(at: box.folder, includingPropertiesForKeys: nil); let raw = try Data(contentsOf: box.folder.appendingPathComponent("state.foki")); ok("a PDF is in iCloud too, encrypted", await wait { box.file(far0!.v)?.starts(with: Data("%PDF-".utf8)) == true }); let sealed = try FileManager.default.contentsOfDirectory(at: box.folder, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("file-") }; ok("nobody else reads it", sealed.count == 1 && (try? Data(contentsOf: sealed[0]))?.range(of: Data("JVBER".utf8)) == nil); ok("the copy is encrypted", files.contains { $0.lastPathComponent == "state.foki" } && raw.range(of: Data("Fourth".utf8)) == nil)
 let strange = try? AES.GCM.open(AES.GCM.SealedBox(combined: raw), using: SymmetricKey(size: .bits256)); ok("another key does not open it, and another phone has another folder", strange == nil && Box(token: "x", documents: docs).folder != box.folder)
 s.queue.append(Change(vault: v, act: "add", title: "From far away", text: "From far away", who: "me")); try box.put(.init(at: "2027-01-01T00:00:00Z", changes: s.queue))
 var far: Answer?; ok("a task arrives over iCloud", await wait { far = (try? box.get()) ?? nil; return far?.state.tasks.contains { $0.title == "From far away" } == true }); _ = s.take(far!); ok("the phone gets the answer over iCloud", s.queue.map(\.title) == ["Other"])

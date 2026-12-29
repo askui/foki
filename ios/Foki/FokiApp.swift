@@ -1,4 +1,7 @@
 import SwiftUI
+import PDFKit
+import QuickLook
+import ImageIO
 
 @main struct FokiApp: App {
     @StateObject private var m = Model()
@@ -54,7 +57,7 @@ struct DecideView: View {
         VStack(spacing: 14) {
             if let x = m.cards.first {
                 ZStack {
-                    if m.cards.count > 1 { CardView(x: m.cards[1]).scaleEffect(0.96).offset(y: 10).opacity(0.6).allowsHitTesting(false).accessibilityHidden(true) }
+                    if m.cards.count > 1 { CardView(x: m.cards[1]).id(m.cards[1].id + "-next").scaleEffect(0.96).offset(y: 10).opacity(0.6).allowsHitTesting(false).accessibilityHidden(true) }
                     CardView(x: x) { end = $0 }.id(x.id).offset(off).rotationEffect(.degrees(off.width / 30))
                         .overlay(alignment: off.width > 0 ? .topLeading : .topTrailing) { if abs(off.width) > 30 { Text(off.width > 0 ? yes(x) : no(x)).font(.headline).padding(12).background(.background, in: Capsule()).padding(16) } }
                         .overlay(alignment: .top) { if off.height < -30 { Text("Later").font(.headline).padding(12).background(.background, in: Capsule()).padding(16) } }
@@ -88,6 +91,43 @@ struct DecideView: View {
     }
 }
 
+/// A file of a card: a picture of its first page, its name and its size. A press opens all pages, with "Share".
+struct PaperView: View {
+    @EnvironmentObject var m: Model
+    let p: Paper
+    var load = true
+    @State private var url: URL?
+    @State private var open: URL?
+    @State private var pic: UIImage?
+    @State private var pages = 0
+    @State private var busy = false
+    @State private var away = false
+    private var shows: Bool { ["pdf", "png", "jpg", "jpeg", "gif", "webp", "heic"].contains(p.ext) }
+    var body: some View {
+        Button { Task { if url == nil { await get() }; open = url } } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                if let pic { Image(uiImage: pic).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 220).padding(12).background(Color(.systemGray5)).accessibilityHidden(true) }
+                HStack(spacing: 12) {
+                    Image(systemName: shows && p.ext != "pdf" ? "photo" : "doc.text").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.name).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(away ? "The phone does not reach this file. Press to try again." : [p.ext.uppercased(), pages > 0 ? "\(pages) \(pages == 1 ? "page" : "pages")" : "", ByteCountFormatter.string(fromByteCount: Int64(p.size), countStyle: .file)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0); if busy { ProgressView() } else { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                }.padding(12)
+            }.background(Color(.tertiarySystemFill)).clipShape(RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(busy).accessibilityHint("Opens the file").quickLookPreview($open).task(id: p.v + (m.near ? "1" : "0")) { if load, shows, url == nil { await get() } }
+    }
+    private func get() async {
+        guard !busy else { return }; busy = true; defer { busy = false }; url = await m.file(p); away = url == nil; guard let u = url, shows else { return }; let pdf = p.ext == "pdf"
+        let r: (UIImage?, Int) = await Task.detached {
+            if pdf { guard let d = PDFDocument(url: u), let a = d.page(at: 0) else { return (nil, 0) }; let s = a.bounds(for: .cropBox).size, k = 900 / max(s.width, s.height, 1); return (a.thumbnail(of: CGSize(width: s.width * k, height: s.height * k), for: .cropBox), d.pageCount) }
+            guard let s = CGImageSourceCreateWithURL(u as CFURL, nil), let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1200] as CFDictionary) else { return (nil, 0) }; return (UIImage(cgImage: i), 0)
+        }.value
+        pic = r.0; pages = r.1
+    }
+}
+
 struct CardView: View {
     let x: Card
     var end: (Bool) -> Void = { _ in }
@@ -102,6 +142,7 @@ struct CardView: View {
                 if !x.sub.isEmpty { Text(x.sub).foregroundStyle(.secondary) }
                 if let f = x.from { DisclosureGroup { Text(f.v.isEmpty ? "This is done." : f.v).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6) } label: { VStack(alignment: .leading, spacing: 2) { Text("Follows from").font(.footnote).foregroundStyle(.secondary); Text(f.k).font(.subheadline).multilineTextAlignment(.leading) } } }
                 if !x.result.isEmpty { Text(x.result) }
+                ForEach((x.files ?? []).filter(\.good)) { PaperView(p: $0) }
                 ForEach(x.facts, id: \.self) { f in HStack(alignment: .top) { Text(f.k).foregroundStyle(.secondary); Spacer(); Text(f.v).multilineTextAlignment(.trailing) }.font(.subheadline) }
                 part("What happens", x.after == x.title ? "" : x.after); part("Why", x.why); part("Text", x.draft)
                 if let u = URL(string: x.link), !x.link.isEmpty { Link("Open " + (u.host ?? "link"), destination: u).underline() }

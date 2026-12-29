@@ -1,0 +1,24 @@
+// The files of a card, for the page and for the phone. A card names its files: a path in the vault ("link", "files") or a stored file ("docs").
+// An agent writes these fields, so a path never leaves the vault, never points to a hidden folder, and only documents and pictures open.
+import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
+
+export const MAX = 20 * 1048576; const EXT = /\.(pdf|png|jpe?g|gif|webp|heic|md|txt|csv|docx?|xlsx?|pptx?)$/i, inside = (root, p) => p.startsWith(root + path.sep) && !p.slice(root.length + 1).split(path.sep).some(s => s.startsWith('.'));
+const TYPES = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'text/plain': 'txt', 'text/markdown': 'md', 'text/csv': 'csv', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx' };
+const clean = t => String(t || '').replace(/[^\p{L}\p{N} ._()-]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 120);
+
+/** The full path of a file in the vault, or "" */
+export function inVault(folder, rel) {
+  if (!folder || typeof rel !== 'string' || !rel || rel.length > 1000 || /[\0\r\n]/.test(rel) || /^[a-z][\w+.-]+:/i.test(rel) || !EXT.test(rel)) return '';
+  try { const root = fs.realpathSync(folder), p = path.resolve(root, path.isAbsolute(rel) && rel.startsWith(folder + '/') ? rel.slice(folder.length + 1) : rel); if (!inside(root, p)) return ''; const r = fs.realpathSync(p); return inside(root, r) && EXT.test(r) && fs.statSync(r).isFile() ? r : ''; } catch { return ''; }
+}
+export const paths = x => [...new Set([x?.link, ...(Array.isArray(x?.files) ? x.files : [])].filter(p => typeof p === 'string' && p && !/^[a-z][\w+.-]+:/i.test(p)))].slice(0, 12);
+
+/** All files of a card that open. "v" names one version of a file: the phone asks for it and never sends a path. */
+export function filesOf(x, { folder, blobs, stored }) {
+  const L = [], add = (at, name, ext) => { try { const s = fs.statSync(at); if (s.isFile() && s.size && s.size <= MAX) L.push({ at, name: clean(name) || 'File', ext, size: s.size, v: crypto.createHash('sha256').update(at + '|' + s.mtimeMs + '|' + s.size).digest('hex').slice(0, 24) }); } catch { } };
+  for (const p of paths(x)) { const at = inVault(folder, p); if (at) add(at, path.basename(at).replace(EXT, ''), path.extname(at).slice(1).toLowerCase()); }
+  const blob = (u, name) => { const id = /^\/_blob\/([\w-]+)$/.exec(u || '')?.[1]; if (!id || !blobs) return false; let t = ''; try { t = fs.readFileSync(path.join(blobs, id + '.type'), 'utf8').split(';')[0].trim().toLowerCase(); } catch { } const n = L.length; if (TYPES[t]) add(path.join(blobs, id), name, TYPES[t]); return L.length > n; };
+  for (const d of (Array.isArray(x?.docs) ? x.docs : []).slice(0, 12)) { if (!d || blob(d.pdf, d.name) || blob(d.file, d.name)) continue; const s = /^files\/[\w-]+$/.test(d.pdfFile || '') && stored?.(d.pdfFile.slice(6)); if (s) { add(s, d.name, 'pdf'); if (L.at(-1)?.at === s) L.at(-1).b64 = true; continue; } (Array.isArray(d.pages) ? d.pages : []).slice(0, 10).forEach((p, i) => blob(p, (d.name || 'Page') + ' ' + (i + 1))); }
+  return L.slice(0, 20);
+}
+export async function bytes(f) { const b = await fs.promises.readFile(f.at); return f.b64 ? Buffer.from(JSON.parse(b.toString('utf8')).b64 || '', 'base64') : b; }

@@ -4,6 +4,9 @@ import CryptoKit
 import Security
 
 struct Fact: Codable, Hashable { var k: String; var v: String }
+/// A PDF, a picture or another document of a card. The phone loads it when the card shows it. "v" is one version of the file.
+struct Paper: Codable, Hashable, Identifiable { var name, ext: String; var size: Int; var v: String; var id: String { v }; var good: Bool { v.range(of: "^[0-9a-f]{8,64}$", options: .regularExpression) != nil && ext.range(of: "^[a-z]{2,5}$", options: .regularExpression) != nil } }
+struct PaperData: Codable { var v, b64: String }
 struct Card: Codable, Hashable, Identifiable {
     var id, title, sub, agent, type, state, after, why: String
     var facts: [Fact]
@@ -14,6 +17,7 @@ struct Card: Codable, Hashable, Identifiable {
     var at: String
     var rev: Int
     var mail: Bool? // the phone can ask for a draft in Gmail
+    var files: [Paper]?
     var trail: Fact?, from: Fact? // why the card is back, and what it follows from
 }
 struct Figure: Codable, Hashable { var k, v, s, at: String }
@@ -198,9 +202,9 @@ struct Place {
 }
 struct Box {
     struct Letter: Codable { var at: String; var changes: [Change] }
-    let folder: URL; private let key: SymmetricKey
+    let folder: URL; private let key, ikm: SymmetricKey
     init(token: String, documents: URL) {
-        let ikm = SymmetricKey(data: Data(SHA256.hash(data: Data(token.utf8)))); func derive(_ what: String) -> SymmetricKey { HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: Data("foki-box-1".utf8), info: Data(what.utf8), outputByteCount: 32) }
+        let ikm = SymmetricKey(data: Data(SHA256.hash(data: Data(token.utf8)))); self.ikm = ikm; func derive(_ what: String) -> SymmetricKey { HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: Data("foki-box-1".utf8), info: Data(what.utf8), outputByteCount: 32) }
         key = derive("key"); folder = documents.appendingPathComponent(derive("name").withUnsafeBytes { $0.prefix(16).map { String(format: "%02x", $0) }.joined() }, isDirectory: true)
     }
     func put(_ l: Letter) throws {
@@ -208,14 +212,20 @@ struct Box {
         guard let d = try AES.GCM.seal(JSONEncoder().encode(l), using: key, authenticating: Data("foki-box-1|phone".utf8)).combined else { return }
         try with(folder.appendingPathComponent("phone.foki"), write: true) { try d.write(to: $0, options: .atomic) }
     }
+    /// A file of a card. The computer leaves it here for a phone that is far away.
+    func file(_ v: String) -> Data? {
+        let n = HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: Data("foki-box-1".utf8), info: Data(("file-" + v).utf8), outputByteCount: 32).withUnsafeBytes { $0.prefix(12).map { String(format: "%02x", $0) }.joined() }
+        var d: Data?; try? with(folder.appendingPathComponent("file-" + n + ".foki"), write: false, wait: 40) { d = try Data(contentsOf: $0) }
+        guard let d, let o = try? AES.GCM.open(AES.GCM.SealedBox(combined: d), using: key, authenticating: Data("foki-box-1|file".utf8)), let c = try? JSONDecoder().decode(PaperData.self, from: o), c.v == v else { return nil }; return Data(base64Encoded: c.b64)
+    }
     func get() throws -> Answer? {
         var d: Data?; do { try with(folder.appendingPathComponent("state.foki"), write: false) { d = try Data(contentsOf: $0) } } catch { return nil }
         guard let d else { return nil }
         return try JSONDecoder().decode(Answer.self, from: AES.GCM.open(AES.GCM.SealedBox(combined: d), using: key, authenticating: Data("foki-box-1|computer".utf8)))
     }
     /// iCloud loads the newest version first. After 6 seconds without a network it stops, and the next round tries again.
-    private func with(_ u: URL, write: Bool, _ f: (URL) throws -> Void) throws {
-        let c = NSFileCoordinator(); var e: NSError?, r: Error?; let stop = DispatchWorkItem { c.cancel() }; DispatchQueue.global().asyncAfter(deadline: .now() + 6, execute: stop); defer { stop.cancel() }
+    private func with(_ u: URL, write: Bool, wait: Double = 6, _ f: (URL) throws -> Void) throws {
+        let c = NSFileCoordinator(); var e: NSError?, r: Error?; let stop = DispatchWorkItem { c.cancel() }; DispatchQueue.global().asyncAfter(deadline: .now() + wait, execute: stop); defer { stop.cancel() }
         if write { c.coordinate(writingItemAt: u, options: .forReplacing, error: &e) { do { try f($0) } catch { r = error } } } else { c.coordinate(readingItemAt: u, options: [], error: &e) { do { try f($0) } catch { r = error } } }
         if let x = r ?? e { throw x }
     }
@@ -297,6 +307,19 @@ enum Day {
 /// The file of the copy. iOS encrypts it while the phone is locked, and no backup takes it.
 enum Disk {
     static func file() throws -> URL { let d = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Foki", isDirectory: true); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d.appendingPathComponent("copy.json") }
+    /// The files of the cards. They stay on the phone only while an open card names them.
+    static func papers() throws -> URL { let d = try file().deletingLastPathComponent().appendingPathComponent("files", isDirectory: true); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d }
+    static func paper(_ p: Paper) -> URL? { guard p.good, let d = try? papers().appendingPathComponent(p.v, isDirectory: true) else { return nil }; let n = p.name.replacingOccurrences(of: "/", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: ". ")); return d.appendingPathComponent((n.isEmpty ? "File" : n) + "." + (p.ext == "md" ? "txt" : p.ext)) }
+    static func keep(_ b: Data, _ p: Paper) throws -> URL {
+        guard let u = paper(p) else { throw DoorError.away }; var d = try papers(), v = URLResourceValues(); v.isExcludedFromBackup = true; try d.setResourceValues(v); try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        #if os(iOS)
+        try b.write(to: u, options: [.atomic, .completeFileProtection])
+        #else
+        try b.write(to: u, options: .atomic)
+        #endif
+        return u
+    }
+    static func tidy(_ cards: [Card]) { let live = Set(cards.flatMap { ($0.files ?? []).map(\.v) }); guard let d = try? papers(), let l = try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil) else { return }; for u in l where !live.contains(u.lastPathComponent) { try? FileManager.default.removeItem(at: u) } }
     static func load() -> Saved { guard let f = try? file(), let d = try? Data(contentsOf: f), let s = try? JSONDecoder().decode(Saved.self, from: d) else { return Saved() }; return s }
     static func save(_ s: Saved) throws {
         var f = try file(), v = URLResourceValues(); let d = try JSONEncoder().encode(s)
@@ -307,7 +330,7 @@ enum Disk {
         #endif
         v.isExcludedFromBackup = true; try f.setResourceValues(v)
     }
-    static func clear() { if let f = try? file() { try? FileManager.default.removeItem(at: f) } }
+    static func clear() { if let d = try? papers() { try? FileManager.default.removeItem(at: d) }; if let f = try? file() { try? FileManager.default.removeItem(at: f) } }
 }
 enum Keychain {
     private static let q: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.askui.foki.phone", kSecAttrAccount: "computer"]

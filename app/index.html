@@ -383,7 +383,8 @@ let db=null,mcp=null,ideas=[],items=[],loaded=false,cur=null,skipped=[],edits={}
 const teach=x=>x.status==='rejected'&&x.note&&!x.learned;
 const waiting=()=>items.filter(x=>teach(x)||x.status==='context'||x.status==='approved'&&x.kind!=='you').concat(ideas.filter(x=>x.status==='new')),recent=x=>x.sent&&Date.now()-Date.parse(x.sent)<6e5;
 const LABEL={open:'Open',approved:'Waits for an agent',context:'Waits for the changes',waiting:'Waits for an opinion',delegated:'Given to a person',running:'Agent works on it',done:'Done',failed:'Needs you',rejected:'Rejected',new:'Waits for an agent'};
-const blob=u=>/^\/_blob\/[\w-]+$/.test(u||'')?u:'',webUrl=u=>/^https:\/\//.test(u||'')?u:'',grow=()=>{const d=$('draft');d.style.height='auto';d.style.height=d.scrollHeight+4+'px'};
+const vpaths=x=>[...new Set([x.link,...(Array.isArray(x.files)?x.files:[])].filter(p=>typeof p==='string'&&/\.(pdf|png|jpe?g|gif|webp|heic|md|txt|csv|docx?|xlsx?|pptx?)$/i.test(p)&&!/^[a-z][\w+.-]+:/i.test(p)))].slice(0,12),allDocs=x=>[...(x.docs||[]),...(x.isIdea?[]:vpaths(x).map(p=>({name:p.split('/').pop(),path:p,url:'/_file/'+x.id+'?p='+encodeURIComponent(p),pages:/\.(png|jpe?g|gif|webp)$/i.test(p)?['/_file/'+x.id+'?p='+encodeURIComponent(p)]:[]})))];
+const blob=u=>/^\/_file\/[\w-]+\?p=[^\s"'<>]+$/.test(u||'')?u:/^\/_blob\/[\w-]+$/.test(u||'')?u:'',webUrl=u=>/^https:\/\//.test(u||'')?u:'',grow=()=>{const d=$('draft');d.style.height='auto';d.style.height=d.scrollHeight+4+'px'};
 const ref=x=>x.isIdea?'ideas/'+x.id:'items/'+x.id;
 const txt=(id,v)=>{$(id).textContent=v||''};
 const isT=x=>/^T-\d+$/.test(x.id),todo=x=>(isT(x)||x.taken)&&x.kind==='you'&&x.status==='open'&&!x.ask;
@@ -397,7 +398,7 @@ const ico=()=>document.createTextNode('');
 function wCount(){txt('nWait',nOthers+nWaits||'');$('wnone').hidden=!!(nOthers+nWaits)}
 // A part beside the card must never stop the card. The keyboard focus stays on the same row.
 const side=(...f)=>{for(const g of f)try{g()}catch(e){console.error(e)}},refocus=(box,fn)=>()=>{const a=document.activeElement,L=()=>[...box.querySelectorAll('button,summary,[tabindex]')],i=box.contains(a)?L().indexOf(a):-1,t=a?.textContent;fn();if(i>=0){const n=L();(n.find(e=>e.textContent===t)||n[Math.min(i,n.length-1)])?.focus({preventScroll:true})}};
-const cSig=x=>JSON.stringify([x.rev,x.draft,x.status,x.after,x.why,x.title,x.facts,x.needsNote,x.docs,x.invite,x.slack,x.due,x.ask,x.private,x.kind,x.taken,x.result,x.type,x.flow,x.goal,x.goalProposed,x.repo,x.link,x.from,x.sent,x.asked?.length]);let curSig='';
+const cSig=x=>JSON.stringify([x.rev,x.draft,x.status,x.after,x.why,x.title,x.facts,x.needsNote,x.docs,x.invite,x.slack,x.due,x.ask,x.private,x.kind,x.taken,x.result,x.type,x.flow,x.goal,x.goalProposed,x.repo,x.link,x.files,x.from,x.sent,x.asked?.length]);let curSig='';
 let GB=null,gId='',gSig='',flying=false;
 function ghost(){const b=GB;if(!b){gId=gSig='';return}const e=edits[b.id],k=cSig(b)+(e?.note||'')+'|'+(e?.draft||'')+(dir?.at||'');if(gId===b.id&&gSig===k)return;gId=b.id;gSig=k;const p=$('p1');if(!p.firstChild)p.append(...[...$('card').children].map(c=>c.cloneNode(true)));const m={};for(const n of p.querySelectorAll('[id]'))m[n.id]=n;GH=m;try{show(b)}finally{GH=null}m.cscroll.scrollTop=0}
 // The cards behind move with the first card. p is 0 at rest and 1 when the next card is in front.
@@ -538,7 +539,7 @@ function show(x){const v=x.verbs||{};const an=x.ask?.answer;$('cask').hidden=!an
   $('note').value=e?e.note:'';txt('nlabel',fr?'If something is wrong, write it here':x.needsNote||(me?'Note':'Note for the agent'));$('note').placeholder=dec?'Required to approve':fr?'':me?'Optional':'Optional. The agent gets it with each of your decisions';
   const ml=mailOf(x,$('draft').value),yl=ml?(ml.kind==='invite'?'Send the invite':'Send the email'):v.yes||(me?'I did this':sl?'Send to '+sl.name.split(' ')[0]+' on Slack':fl[fa]?.yes||(isMail(x)?'Create draft in Gmail':'Approve'));txt('yes',yl);txt('tY',yl);$('gmd').hidden=ml?.kind!=='email';$('err').hidden=true;
   const dx=$('docs');dx.replaceChildren();
-  for(const d of x.docs||[]){const b=document.createElement('button');b.className='doc';b.type='button';
+  for(const d of allDocs(x)){const b=document.createElement('button');b.className='doc';b.type='button';
     if(blob(d.pages?.[0])){const i=document.createElement('img');i.onerror=()=>i.remove();i.src=d.pages[0];i.alt='';b.append(i)}
     const t=document.createElement('div'),n=document.createElement('b'),m=document.createElement('span');n.textContent=d.name;m.textContent=(d.pages?.length?d.pages.length+' pages. ':'')+'Open to review';t.append(n,m);b.append(t);b.onclick=()=>openDoc(d,x);dx.append(b)}
   grow();
@@ -547,10 +548,11 @@ function show(x){const v=x.verbs||{};const an=x.ask?.answer;$('cask').hidden=!an
   const c=$('card'),still=flying&&gId===x.id;c.style.transition='none';c.classList.remove('in','out');c.style.transform='';c.style.opacity='';void c.offsetWidth;if(!still)c.classList.add('in');c.style.transition='';
 }
 let saver=null,ready={},docNo=0,docUrl='';const isMail=x=>/gmail draft|email/i.test(x.type||'');
-function docBtns(x){return(x.docs||[]).map(d=>{const b=document.createElement('button');b.className='doc';b.type='button';if(blob(d.pages?.[0])){const i=document.createElement('img');i.onerror=()=>i.remove();i.src=d.pages[0];i.alt='';b.append(i)}const t=document.createElement('div'),n=document.createElement('b'),m=document.createElement('span');n.textContent=d.name;m.textContent=(d.pages?.length?d.pages.length+' pages. ':'')+'Open to read or download';t.append(n,m);b.append(t);b.onclick=()=>openDoc(d,x);return b})}
+function docBtns(x){return allDocs(x).map(d=>{const b=document.createElement('button');b.className='doc';b.type='button';if(blob(d.pages?.[0])){const i=document.createElement('img');i.onerror=()=>i.remove();i.src=d.pages[0];i.alt='';b.append(i)}const t=document.createElement('div'),n=document.createElement('b'),m=document.createElement('span');n.textContent=d.name;m.textContent=(d.pages?.length?d.pages.length+' pages. ':'')+'Open to read or download';t.append(n,m);b.append(t);b.onclick=()=>openDoc(d,x);return b})}
 async function load(d,k){const f=d[k+'File'];
   if(f&&/^files\/[\w-]+$/.test(f)){const x=(await db.doc(f).get()).data();if(x?.b64)return{filename:x.name,data:new Blob([Uint8Array.from(atob(x.b64),c=>c.charCodeAt(0))])}}
   if(k==='pdf'&&/^\/_blob\//.test(d.pdf||'')){const r=await fetch(d.pdf);if(r.ok)return{filename:d.name.replace(/[^\p{L}\d ._-]/gu,'')+'.pdf',data:await r.blob()}}
+  if(k==='pdf'&&d.url&&/\.pdf$/i.test(d.path)){const r=await fetch(d.url);if(r.ok)return{filename:d.name,data:await r.blob()}}
   throw 0}
 function say(t){txt('dmsg',t);$('dmsg').hidden=!t}
 const docEnd=()=>{docNo++;if(docUrl){URL.revokeObjectURL(docUrl);docUrl=''}$('dPages').replaceChildren()};
@@ -561,11 +563,12 @@ function openDoc(d,x){docEnd();const no=docNo,P=$('dPages'),pages=(d.pages||[]).
     let left=pages.length;const none=()=>{if(no!==docNo)return;
       if(ready.pdf||ready.word)return note('This window cannot show the file. Press "Download '+(ready.pdf?'PDF':'Word')+'" to read it.');
       const u=blob(d.file)||webUrl(d.file);if(u&&!d.pdf){const l=nel('a','pbtn',blob(u)?'Download the file':'Open the file');l.href=u;l.target='_blank';l.rel='noopener';if(blob(u))l.download=d.name||'';return note(blob(u)?'This type of file does not open here.':'This file is on another page.',l)}
+      if(d.url){if(/\.(pdf|png|jpe?g|gif|webp)$/i.test(d.path))return note('This file is not in the vault any more: '+d.path);const md=/\.md$/i.test(d.path),l=nel('a','pbtn',md?'Open in Obsidian':'Download the file');l.href=md?noteUrl(d.path):d.url;if(!md)l.download=d.name;return note(md?'This is a note of your vault.':'This type of file does not open here.',l)}
       if(!x)return note('This file is not on this computer.');
       const b=nel('button','pbtn','Add the file');b.type='button';b.onclick=()=>docAdd(d,x,b);note('This file is not on this computer. If you have it, add it again.',b)};
     if(!left)return none();
     P.replaceChildren(...pages.map((u,i)=>{const g=nel('img');g.alt='Page '+(i+1);g.onerror=()=>{g.remove();if(!--left)none()};g.src=u;return g}))};
-  for(const[k,b]of[['pdf','lPdf'],['word','lWord']]){$(b).hidden=true;if(d[k+'File']||k==='pdf'&&d.pdf)wait.push(load(d,k).then(f=>{if(no===docNo){ready[k]=f;$(b).hidden=false}},()=>{}))}
+  for(const[k,b]of[['pdf','lPdf'],['word','lWord']]){$(b).hidden=true;if(d[k+'File']||k==='pdf'&&(d.pdf||d.url&&/\.pdf$/i.test(d.path)))wait.push(load(d,k).then(f=>{if(no===docNo){ready[k]=f;$(b).hidden=false}},()=>{}))}
   if(wait.length)note('The file opens.');Promise.all(wait).then(show);if(!$('dDoc').open)$('dDoc').showModal();P.scrollTop=0}
 async function docAdd(d,x,b){const f=(await pick())[0];if(!f)return;b.disabled=true;try{const n=await putFile(f),{pdf,pdfFile,pages,file,asset,...rest}=d,nd={...n,...rest,added:n.added},docs=(x.docs||[]).map(o=>o===d||o.name===d.name&&o.pdf===d.pdf&&o.pdfFile===d.pdfFile?nd:o);await db.doc('items/'+x.id).update({docs});x.docs=docs;openDoc(nd,x)}catch(e){b.disabled=false;say(e?.message?String(e.message).slice(0,200):'The file was not stored. Try again.')}}
 const DAILY='run-daily',WEEKLY='run-weekly',FILL='run-vault';

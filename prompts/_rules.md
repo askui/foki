@@ -59,7 +59,8 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `repo` | Only for a change of files in a repository: `owner/name` from this list: {repos}. See "Changes in a repository" |
 | `pr` | The app writes it: the pull request. Never change it |
 | `result` | What happened. Two to four sentences |
-| `link` | A link to the result, or `""` |
+| `link` | The result: a web address, or the path of one file in the vault, for example `documents/card.pdf`. Or `""`. {owner} opens the file from the card, also on the phone |
+| `files` | More files of the result, as paths in the vault: `["folder/a.pdf", "folder/b.png"]`. Leave it out if there is one file or none. Name each document or picture that {owner} must see. If you made a file, never write only its path in `result` |
 | `from` | The id of the card or the task that this card follows from. Leave it out if there is none |
 | `next` | The app writes it: the cards that follow from this one. Never change it |
 | `sent`, `rev`, `at` | `""`, `1` and the time as ISO text for a new card |
