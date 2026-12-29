@@ -28,7 +28,7 @@ function words(v, d = 0) { if (v == null || d > 6) return ''; if (typeof v === '
 export function makeFinder({ list, runName = id => id }) {
   let made = null, stale = true;
   function build() {
-    const out = [], M = Object.fromEntries(list('meta').map(x => [x.id, x.data])), push = d => out.push({ dates: [], state: '', open: false, private: false, ...d, ref: d.type + ':' + d.id, hay: norm([d.type, d.more, d.state, d.title, d.text].filter(Boolean).join(' \n ')) });
+    const out = [], M = Object.fromEntries(list('meta').map(x => [x.id, x.data])), push0 = d => out.push({ dates: [], state: '', open: false, private: false, ...d, ref: d.type + ':' + d.id, hay: norm([d.type, d.more, d.state, d.title, d.text].filter(Boolean).join(' \n ')) }), push = push0;
     for (const { id, data: x } of list('items')) {
       if (x.work) continue; const task = /^T-/.test(id), state = x.stopped ? 'Stopped' : x.status === 'open' && task ? 'On your list' : STATE[x.status] || x.status || '';
       push({ type: task ? 'task' : 'card', id, title: x.title || id, state, open: x.status === 'open', private: !!x.private, more: id + ' ' + (x.type || '') + (x.filed ? ' filed' : '') + (x.status === 'done' ? ' result finished' : '') + (x.status === 'open' && !task ? ' decision' : ''), dates: [[state, x.at], ['Sent', x.sentAt], ['Seen', x.seenAt], ['Due', x.due], ['Planned', /^\d/.test(x.when || '') ? x.when : ''], ['Later', x.laterAt]], text: words([x.sub, x.memo, x.proj, x.tags, x.check, x.why, x.after, x.draft, x.result, x.note, x.facts, x.reasons, x.agent, x.ask, x.docs]) });
@@ -43,13 +43,14 @@ export function makeFinder({ list, runName = id => id }) {
     for (const [k, n] of [['vision', 'Vision'], ['y10', 'Goal for 10 years'], ['y5', 'Goal for 5 years'], ['end', 'Goal for 1 year'], ['avoid', 'Do not propose']]) if (words(D[k])) push({ type: 'direction', id: k, title: n, state: 'Direction', text: words(D[k]) });
     const off = M.waitoff?.off || {}; for (const w of M.waiting?.list || []) { const id = String(w.id || w.what); if (off[id] != null && off[id] === String(w.since || '')) continue; push({ type: 'waiting', id, title: w.what, state: 'Waiting for ' + words(w.who), private: !!w.private, dates: [['Waiting since', w.since]], text: words([w.src, w.done]) }); }
     for (const x of M.impact?.experiments || []) push({ type: 'experiment', id: x.id, title: x.title, state: x.status || 'Experiment', more: x.id, dates: [['Start', x.start], ['End', x.end]], text: words(x) });
-    for (const s of M.numbers?.sections || []) for (const b of s.blocks || []) {
+    for (const [doc, hid] of [[M.numbers, false], [M.private, true]]) for (const s of doc?.sections || []) for (const b of s.blocks || []) { const push = d => push0({ ...d, private: hid });
       if (b.type === 'tiles') for (const t of b.items || []) push({ type: 'number', id: s.id + '|' + t.k, title: t.k + ': ' + t.v, state: s.title, tab: s.id, text: words(t.s) });
       else if (b.type === 'pnl') for (const r of b.rows || []) push({ type: 'number', id: s.id + '|' + r.k, title: r.k, state: s.title, tab: s.id, text: (b.x || []).map((m, i) => m + ' ' + (r.v?.[i] ?? '')).join(', ') });
       else if (b.type === 'people') for (const p of b.people || []) push({ type: 'person', id: String(p.id || p.n), title: p.n, state: p.r || s.title, tab: s.id, text: words([p.stats, p.blocks]) });
+      else if (b.type === 'accounts') for (const a of b.accounts || []) push({ type: 'number', id: s.id + '|' + a.n, title: a.n + (a.amount ? ': ' + a.amount : ''), state: s.title, tab: s.id, text: words([a.state, a.plan, a.ends, a.paid, a.flag, a.stats]) });
       else if (/^(table|bars|chart|hero)$/.test(b.type)) push({ type: 'number', id: s.id + '|' + (b.title || b.k || b.type), title: b.title || b.k || s.title, state: s.title, tab: s.id, text: words([b.rows, b.cols, b.series, b.x, b.v, b.s, b.note]) });
     }
-    const known = new Set(out.filter(d => d.type === 'person').map(d => norm(d.title))); for (const p of M.people?.list || []) if (!known.has(norm(p.name))) push({ type: 'person', id: String(p.id), title: p.name, state: p.area || 'Person', tab: '', text: '' });
+    const known = new Set(out.filter(d => d.type === 'person' && !d.private).map(d => norm(d.title))); for (const p of M.people?.list || []) if (!known.has(norm(p.name))) push({ type: 'person', id: String(p.id), title: p.name, state: p.area || 'Person', tab: '', text: '' });
     for (const t of M.tools?.list || []) push({ type: 'tool', id: t.name, title: t.name, state: 'Tool', more: t.group, text: words(t.use) });
     return out;
   }

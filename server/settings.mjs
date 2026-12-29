@@ -20,6 +20,7 @@ export const locked = n => {
   const w = String(n).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean), j = w.join('_'), reads = w.some(x => READS.test(x));
   if (OPEN_WRITE.has(j) || [...OPEN_WRITE].some(x => x !== 'create_card' && j.endsWith('_' + x))) return true;
   if (/^(execute|run|call|invoke|perform)(_[a-z]+)*_(actions?|write|tools?|request)$/.test(j) && !w.includes('read')) return true;
+  if (MERGES.test(j) && CODE.test(j) && !reads || j === 'merge') return true;
   if (draftOnly(w)) return false;
   return SENDS.test(j) || w.some(x => /^(send|resend|reply|respond|forward|pay|payment|payout|refund|transfer|sign|publish|purchase|approve|launch|activate|initiate|trigger|invite|schedule)$/.test(x))
     || !reads && (w.some(x => /^(payments|payouts|refunds|transfers|charge|charges|reinvite)$/.test(x)) || /(^|_)(complete|create|start|confirm|submit)(_[a-z]+)*_checkout(_|$)/.test(j) || /(^|_)(e?mail|message|sms|dm|notify|text)_(users?|contacts?|customers?|persons?|people|team|leads?|members?|clients?|everyone|all)$/.test(j));
@@ -30,7 +31,13 @@ const SENDS = new RegExp(['(^|_)(post|create|submit|broadcast)(_[a-z]+)*_(messag
 const OPEN_WRITE = new Set(['execute_write', 'execute_destructive', 'stripe_api_write', 'call_api', 'create_envelope', 'create_envelope_with_documents', 'set_campaign_state', 'sequences_force_next_step', 'meta_ads_write', 'cloudtalk_set_campaign_status',
   // these send, sign or spend money, with a harmless name. Calendar events are not here. The app warns that an event with guests sends an invite.
   'add_leads_to_campaign', 'import_leads_to_campaign', 'import_crm_leads_to_campaign', 'copy_campaign_leads', 'resume_campaign_lead', 'outlook_create_filter', 'outlook_set_vacation', 'confirm_organization', 'confirm_registration',
-  'update_envelope', 'update_envelope_recipients', 'start_clm_workflow', 'resume_workflow', 'complete_clm_task', 'create_card', 'provision_mailboxes', 'gpu_rent']);
+  'update_envelope', 'update_envelope_recipients', 'start_clm_workflow', 'resume_workflow', 'complete_clm_task', 'create_card', 'provision_mailboxes', 'gpu_rent',
+  // these change a branch at once, and a branch can be a live website. The app opens a pull request itself, see code.mjs.
+  'push_files', 'create_or_update_file', 'delete_file', 'update_ref', 'create_commit_on_branch',
+  // one function for everything
+  'exec', 'exec_command']);
+// Only a person merges code.
+const MERGES = /(^|_)(merge|automerge|auto_merge)(_|$)/, CODE = /(^|_)(pull|pulls|pr|prs|mr|branch|branches|automerge|auto_merge|upstream)(_|$)/;
 // What a function can do, for the list in the app. people: it can reach other people or give access. delete: it removes data. credits: it can cost credits.
 export function risk(key, name, readOnly) {
   const w = String(name).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean), n = w.join('_'), has = re => w.some(x => re.test(x));
@@ -58,7 +65,7 @@ export function claudeTools(command, cwd, ms = 45000) {
   });
 }
 
-export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callback, claude = () => null, startSample, openVault, nextRun = () => true }) {
+export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callback, claude = () => null, startSample, openVault, nextRun = () => true, code = () => null }) {
   const save = fn => { vaults.save(fn); reload(); }, folder = vaults.folder, promptOf = vaults.promptFile;
   const servers = () => readJson(mcpFile(), {}).mcpServers || {};
   const saveServers = fn => { const f = mcpFile(); let d = {}; if (fs.existsSync(f)) try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { throw bad('mcp.json is not valid JSON. Correct the file first.'); } d.mcpServers ??= {}; fn(d.mcpServers); writePrivate(f, JSON.stringify(d, null, 2) + '\n'); };
@@ -70,6 +77,8 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
   const policy = key => isOff(key) ? [] : (getConfig().allowedTools?.[key] || []).filter(n => !locked(n));
 
   // ---------- tools of the Claude account ----------
+  // Is a CRM connected in this vault? The page "Deals" shows only then. A tool of the Claude account counts if agents can use it here.
+  const crm = () => [...Object.entries(servers()), ...Object.keys(getConfig().allowedTools || {}).filter(k => isClaude(k)).map(k => [k, null])].some(([k, d]) => !isOff(k) && (/^(zero|hubspot|salesforce|pipedrive|attio|close)([ _-]|$)|crm/i.test(k.replace(/^claude_ai_/, '')) || /(^|\.)(zero\.inc|hubspot\.com|salesforce\.com|pipedrive\.com|attio\.com|close\.com)$/i.test((() => { try { return new URL(d.url).hostname; } catch { return ''; } })())));
   const isClaude = k => /^claude_ai_/.test(k); let account = { state: 'idle', servers: [] }, asking = null;
   const checkClaude = () => asking ??= (async () => {
     const c = claude(); if (!c) { account = { state: 'none', servers: [] }; return; } account = { ...account, state: 'loading' };
@@ -160,6 +169,12 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
     // The key goes first, so each app loses the access at once, also if its settings cannot change now.
     'POST /serve/off': async () => { const s = getConfig().serve || {}; writeSecrets(x => { delete x.serve; }); const left = []; if (s.code) await cli(['mcp', 'remove', '--scope', 'user', 'foki']).catch(() => left.push('Claude Code')); if (s.desktop && fs.existsSync(deskFile)) try { desk(m => { delete m.foki; }); } catch { left.push('Claude app'); } save(c => { delete c.serve; }); return { ok: true, left }; },
     'POST /profile': b => { const p = {}; if (b.currency !== undefined) { if (!/^[A-Z]{3}$/.test(b.currency)) throw bad('Write the currency with three letters, for example EUR.'); p.currency = b.currency; } if (b.ready) { if (!vaults.cur()) throw bad('Choose a vault first.'); p.ready = true; } if (b.vaultAuto !== undefined) p.vaultAuto = !!b.vaultAuto; if (b.vaultSync !== undefined) p.vaultSync = !!b.vaultSync; save(c => { Object.assign(c, p); if (b.name !== undefined) c.me = { ...(c.me || {}), name: String(b.name).trim().slice(0, 40) }; }); return { ok: true }; },
+    // Repositories: only the name, the branch and the check. The sign-in is the one of "gh" on this computer. The check runs a command, so it stays in the settings of this computer and never comes from a vault.
+    'POST /repos/save': async b => {
+      const l = getConfig().repos || [], old = l.find(r => r.name === b.old), x = await code().look(b.name), base = String(b.base || '').trim(), check = String(b.check || '').trim(); if (base && !/^[\w][\w./-]{0,100}$/.test(base)) throw bad('Write the name of a branch, for example main.'); if (/[\r\n]/.test(check) || check.length > 300) throw bad('Write the check in one line.');
+      if (l.some(r => r !== old && r.name.toLowerCase() === x.name.toLowerCase())) throw bad('This repository is in the list already.'); const n = { name: x.name, base: base || x.base, check }; save(c => { c.repos = old ? (c.repos || []).map(r => r.name === old.name ? n : r) : [...(c.repos || []), n]; }); return { ok: true, repo: n };
+    },
+    'POST /repos/remove': b => { save(c => { c.repos = (c.repos || []).filter(r => r.name !== b.name); }); return { ok: true }; },
     'POST /sample': b => { if (b.on) startSample(); save(c => { if (b.on) c.sample = true; else delete c.sample; }); return { ok: true }; },
     'POST /runs/schedule': b => { const cron = cronOk(b.cron); return changeRun(b.id, r => ({ ...r, cron, enabled: !!cron })); },
     'GET /runs/text': () => ({ texts: Object.fromEntries(runs().filter(r => /^own-/.test(r.id)).map(r => { try { return [r.id, fs.readFileSync(promptOf(r), 'utf8').replace(/^## Your task: .*\n+/, '').trim()]; } catch { return [r.id, '']; } })) }),
@@ -169,7 +184,7 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
       save(c => { const l = c.runs || all; c.runs = old ? l.map(r => r.id === id ? e : r) : [...l, e]; }); vaults.started(id); reload(); return { id };
     },
     'POST /runs/remove': b => { const f = ownRun(b.id), all = runs(); save(c => { c.runs = (c.runs || all).filter(r => r.id !== b.id); }); try { fs.unlinkSync(f); } catch { } return { ok: true }; },
-    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, serve: serving(), quick: { key: c.quickKey ?? 'Control+Alt+Space', on: globalThis.fokiQuick ? globalThis.fokiQuick.on : null }, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
+    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, crm: crm(), serve: serving(), quick: { key: c.quickKey ?? 'Control+Alt+Space', on: globalThis.fokiQuick ? globalThis.fokiQuick.on : null }, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
     'POST /claude/check': async () => { await checkClaude(); actAll(); return { ok: account.state !== 'error', error: account.error }; },
     'POST /model/list': async b => { const { m, key } = draft(b), r = await api(m, key, '/models' + (m.format === 'anthropic' ? '?limit=100' : '')); return { models: (r.data || r.models || []).map(x => ({ id: String(x.id || x.name || ''), name: x.display_name || '' })).filter(x => x.id) }; },
     'POST /model/test': test,
@@ -230,6 +245,7 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
       await Promise.all(wait); const pick = (key, name, l) => { const ok = policy(key); return { key, name, tools: l.filter(t => ok.includes(t.name)).map(t => ({ name: t.name, description: t.description, readOnly: t.readOnly, inputSchema: schemas.get(key)?.[t.name] })) }; };
       return [...Object.keys(servers()).filter(k => !isOff(k)).map(k => pick(k, k, status.get(k)?.tools || [])), ...account.servers.filter(s => s.state === 'on' && !isOff(s.key)).map(s => pick(s.key, s.name, s.tools))].filter(s => s.tools.length);
     },
+    crm,
     handle(method, p, body) { const f = Object.hasOwn(routes, method + ' ' + p) && routes[method + ' ' + p]; if (!f) throw bad('not found', 404); return f(body || {}); },
     async signedIn(q) { // the browser comes back from the sign-in page of a server
       const st = q.get('state'), hit = st && Object.entries(readKeys().oauth || {}).find(([, o]) => o.state === st), def = hit && servers()[hit[0]];

@@ -22,8 +22,10 @@ async function open() {
     if (!own && !await running()) { await shellPath(); const { start } = await import(pathToFileURL(path.join(ROOT, 'server', 'server.mjs')).href); await start(port); own = true; }
     win = new BrowserWindow({ width: 1360, height: 900, minWidth: 380, title: NAME, backgroundColor: nativeTheme.shouldUseDarkColors ? '#161616' : '#ffffff', webPreferences: { contextIsolation: true, nodeIntegration: false } });
     win.on('closed', () => { win = null; if (process.platform !== 'darwin') app.quit(); });
-    win.webContents.setWindowOpenHandler(({ url: u }) => { const local = u.startsWith(url + '/'); if (!local && /^(https?|mailto):/.test(u)) shell.openExternal(u); return { action: local ? 'allow' : 'deny' }; });
-    win.webContents.on('will-navigate', (e, u) => { if (!u.startsWith(url + '/')) { e.preventDefault(); if (/^https?:/.test(u)) shell.openExternal(u); } });
+    // A web page, an email, or a note in Obsidian. No other command of Obsidian can start from the page.
+    const outside = u => /^(https?|mailto):/.test(u) || /^obsidian:\/\/open\?vault=[\w%.~!'()*-]+&file=[\w%.~!'()*-]+$/.test(u);
+    win.webContents.setWindowOpenHandler(({ url: u }) => { const local = u.startsWith(url + '/'); if (!local && outside(u)) shell.openExternal(u); return { action: local ? 'allow' : 'deny' }; });
+    win.webContents.on('will-navigate', (e, u) => { if (!u.startsWith(url + '/')) { e.preventDefault(); if (outside(u)) shell.openExternal(u); } });
     await win.loadURL(url); quickWindow(); if (!quick.key) quick.set(conf(env('CONFIG') || path.join(HOME, 'config.json')).quickKey ?? 'Control+Alt+Space');
   } catch (e) {
     dialog.showErrorBox(NAME + ' did not start', e.code === 'EADDRINUSE' ? 'Another program uses port ' + port + '. Close it, or change "port" in ' + path.join(HOME, 'config.json') + '.' : String(e.message || e)); sure = true; app.quit();
