@@ -1,14 +1,25 @@
 {
   "name": "foki",
   "productName": "Foki",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "One list where you approve the work of your AI agents. Runs on your computer, with your own model and your own MCP servers.",
   "license": "MIT",
   "author": "askui GmbH",
   "homepage": "https://github.com/askui/foki",
-  "repository": { "type": "git", "url": "git+https://github.com/askui/foki.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askui/foki.git"
+  },
   "bugs": "https://github.com/askui/foki/issues",
-  "keywords": ["ai-agents", "human-in-the-loop", "mcp", "approvals", "claude-code", "local-first", "electron"],
+  "keywords": [
+    "ai-agents",
+    "human-in-the-loop",
+    "mcp",
+    "approvals",
+    "claude-code",
+    "local-first",
+    "electron"
+  ],
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -20,20 +31,82 @@
     "test:phone": "node scripts/phonetest.mjs",
     "dist": "electron-builder --publish never"
   },
-  "dependencies": { "@anthropic-ai/sdk": "^1.25.0", "@modelcontextprotocol/sdk": "^1.32.3" },
-  "devDependencies": { "electron": "^45.8.2", "electron-builder": "^26.18.0" },
-  "overrides": { "tar": "^8.0.2", "minimatch@>=7": "^11.0.8", "semver@>=7": "^7.8.6" },
-  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@modelcontextprotocol/sdk": "^1.32.3"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "minimatch@>=7": "^11.0.8",
+    "semver@>=7": "^7.8.6"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "build": {
     "appId": "com.askui.foki.app",
     "productName": "Foki",
     "asar": false,
-    "files": ["app/**", "server/**", "prompts/**", "vault/**", "electron/main.cjs", "config.default.json", "LICENSE"],
-    "directories": { "buildResources": "electron" },
+    "files": [
+      "app/**",
+      "server/**",
+      "prompts/**",
+      "vault/**",
+      "electron/main.cjs",
+      "config.default.json",
+      "LICENSE"
+    ],
+    "directories": {
+      "buildResources": "electron"
+    },
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
-    "mac": { "category": "public.app-category.productivity", "icon": "electron/icon.icns", "identity": "-", "hardenedRuntime": false, "gatekeeperAssess": false, "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }] },
-    "win": { "icon": "electron/icon.png", "target": [{ "target": "nsis", "arch": ["x64"] }] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
-    "linux": { "icon": "electron/icon.png", "category": "Office", "maintainer": "askui GmbH", "target": [{ "target": "AppImage", "arch": ["x64"] }] }
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "electron/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "icon": "electron/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "icon": "electron/icon.png",
+      "category": "Office",
+      "maintainer": "askui GmbH",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
   }
 }
