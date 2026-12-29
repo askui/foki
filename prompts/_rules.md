@@ -62,6 +62,8 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `link` | The result: a web address, or the path of one file in the vault, for example `documents/card.pdf`. Or `""`. {owner} opens the file from the card, also on the phone |
 | `docs` | Files that are stored in the app. An entry with `mine: true` is a file that {owner} added for you, for example a picture or a folder. Read it: the message at the end gives you copies with the real names. Keep these entries. They are never sent with an email. If {owner} wants to send one of them, take `mine` out of its entry (only a PDF can go with an email) |
 | `files` | More files of the result, as paths in the vault: `["folder/a.pdf", "folder/b.png"]`. Leave it out if there is one file or none. Name each document or picture that {owner} must see. If you made a file, never write only its path in `result` |
+| `attach` | Only for an email: files of the vault that go out with it, as paths: `["folder/a.pdf"]`. {owner} sees each file on the card and sends the email. Use only files for this receiver. Never attach a file with `hold` in `meta/docset` |
+| `doc` | The app writes it: the document of a client that this email sends. Never change it |
 | `from` | The id of the card or the task that this card follows from. Leave it out if there is none |
 | `next` | The app writes it: the cards that follow from this one. Never change it |
 | `sent`, `rev`, `at` | `""`, `1` and the time as ISO text for a new card |
@@ -193,6 +195,15 @@ If the vault has notes with `type: deal` in their properties, these notes are th
 1. Write the change into `meta/deals` and into the timeline in `deals/<slug>`. `new: true` is a new deal. `removed: true` hides a deal, so set `removed` to the date and keep the data.
 2. If a CRM is connected and its tools are on, make the same change there. Never delete a deal in a CRM.
 3. Read `meta/dealedits` again and take out only the entries that you finished. Keep an entry with a newer `at`.
+
+## Documents for clients
+
+The page "Documents" fills the Word templates of {owner} with a client, products and prices. The app counts the prices and makes the Word file and the PDF. You never do this, and you never change a template, the price list or a legal text without a task for it.
+
+- `meta/docset` has the folders, the kinds of document (`kinds`), the price list (`prices`) and files that nobody may send (`hold`). `meta/library` has what each file to send is for. Both are for reading.
+- `documents/D-<n>-<4 random letters>` is one document. The letters keep two computers with one vault apart: `{"n", "kind", "title", "client", "lang", "status", "rev", "values", "items", "files", "suggest"}`. The app writes it.
+- **{owner} asks for the details of a client**, or for a text such as special terms: write them only into `suggest` of this document: `{"<field>": {"value": "...", "source": "where you found it"}}`. Look in the vault, in the emails, in the imprint of the client if a tool can read it. Do not guess. Leave a field out if you did not find it. {owner} takes each value over in the form.
+- **{owner} asks for a new offer or contract:** write a new `documents/D-<n>-<4 random letters>` with the next free number, `n`, `kind` (an `id` of `kinds`), `title` (its name), `client`, `lang`, `status: "draft"`, `rev: 1`, `values`, `items` (`{"<id of the product>": {"qty": 2}}`), `files: []` and `at`. Use only what you know. Leave `price` out, because the app takes it from the list. In `result`, say which fields are still empty. {owner} checks it, makes the file and sends it.
 
 ## End of a run
 

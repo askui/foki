@@ -11,7 +11,7 @@ export function inVault(folder, rel) {
   if (!folder || typeof rel !== 'string' || !rel || rel.length > 1000 || /[\0\r\n]/.test(rel) || /^[a-z][\w+.-]+:/i.test(rel) || !EXT.test(rel)) return '';
   try { const root = fs.realpathSync(folder), p = path.resolve(root, path.isAbsolute(rel) && rel.startsWith(folder + '/') ? rel.slice(folder.length + 1) : rel); if (!inside(root, p)) return ''; const r = fs.realpathSync(p); return inside(root, r) && EXT.test(r) && fs.statSync(r).isFile() ? r : ''; } catch { return ''; }
 }
-export const paths = x => [...new Set([x?.link, ...(Array.isArray(x?.files) ? x.files : [])].filter(p => typeof p === 'string' && p && !/^[a-z][\w+.-]+:/i.test(p)))].slice(0, 12);
+export const paths = x => [...new Set([x?.link, ...(Array.isArray(x?.files) ? x.files : []), ...(Array.isArray(x?.attach) ? x.attach : [])].filter(p => typeof p === 'string' && p && !/^[a-z][\w+.-]+:/i.test(p)))].slice(0, 12);
 
 /** All files of a card that open. "v" names one version of a file: the phone asks for it and never sends a path. */
 export function filesOf(x, { folder, blobs, stored }) {

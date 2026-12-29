@@ -12,6 +12,8 @@
 - [Numbers](#numbers)
 - [Give work to a person](#give-work-to-a-person)
 - [Waiting](#waiting)
+- [Offers, contracts and files to send](#offers-contracts-and-files-to-send)
+- [Tests with AskUI Desktop](#tests-with-askui-desktop)
 - [Foki on your iPhone](#foki-on-your-iphone)
 - [Changes and drafts](#changes-and-drafts)
 - [The vault](#the-vault)
@@ -67,6 +69,7 @@ An agent often needs a picture, a document or a folder to do its work well.
 Open Settings, "Tools". The page has two lists: the connected tools and the tools to explore.
 
 - **Connect:** press "Connect". Most services, for example Notion, Linear, Sentry or PostHog, open their sign-in page. GitHub needs a personal access token.
+- **Connect for agents:** the PostHog connection of a Claude account has one function for everything, also for changes. Agents cannot use it. This button adds a sign-in that only reads.
 - **Services without a direct sign-in,** for example Gmail, Slack or HubSpot: the app shows the possible ways. You can use Zapier, a Claude account or your own OAuth client.
 - **Your own MCP server:** paste an address, a command or a JSON configuration.
 - **Choose what agents can do:** open a tool. One switch turns on reading, one turns on changes, and one turns on deleting and sharing. You can also choose single functions.
@@ -171,6 +174,8 @@ To change the instructions of a run of the app, copy its file from `prompts/` to
 
 Press a number to see what is behind it: the change over time, the calculation, the source and the day of the value. A button opens the tool or the note that it comes from. "Ask an agent about it" writes the question into the field at the bottom.
 
+If a chart has no value for a week that is over, the page says it and offers "Refresh the numbers". If agents have no way to read the tool behind it, the page offers to connect it. The daily run gets the same list, and its brief names each number that stays old.
+
 If a tool for payments is connected, for example Stripe, the tab "Customers" lists each account: who pays, who is on trial, and in how many days the trial ends. Press an account to see its plan, its last payment and the source. The daily run updates the list.
 
 ![The tab Customers with the accounts](customers.png)
@@ -196,6 +201,58 @@ If the app made a draft in Gmail, it asks Gmail every 10 minutes what happened w
 - **Open** goes to the document or the email.
 - **Remind** starts an agent that writes an email. It comes to Decide. You read it and send it.
 - **Stop waiting** hides the entry. You can show hidden entries again.
+
+## Offers, contracts and files to send
+
+The tab "Documents" is on the page Deals. Without a CRM, "Documents" has its own place in the sidebar after the setup.
+
+### Set it up
+
+1. Press "Set up" and choose three folders in your vault: files to send, Word templates, and documents for clients.
+2. Put a Word file into the folder of the templates. Write each field as `{{name}}`. Foki knows some names, for example `{{client_name}}`, `{{client_street}}`, `{{client_city}}`, `{{contact}}`, `{{date}}`, `{{start}}`, `{{end}}`, `{{term_months}}`, `{{ref}}`, `{{rev}}` and `{{total}}`. Each other name becomes a field of the form.
+3. A line that starts with `{{?name}}` goes away if this field is empty.
+4. For products, make one row in a table with `{{item}}`, `{{item_text}}`, `{{item_qty}}`, `{{item_price}}` and `{{item_amount}}`. Foki repeats the row for each product.
+
+The price list, the names of the templates and the discounts are in the document `meta/docset` of your vault. An agent can write the first version for you. After that, you change prices with "Price list".
+
+### Make a document
+
+1. Press "New document". Choose the client and the kind of document.
+2. Foki fills in what it knows and shows where each value comes from. An empty field stays empty. "An agent finds the details" looks for them and gives suggestions with a source.
+3. Write the quantities. Foki counts the prices and the discounts from your list. A price that you write yourself has a dotted line.
+4. Press "Make the document". You get a Word file and a PDF in the folder of the client.
+5. Press "Send to the client". The email with the PDF becomes a card in Decide. It goes out only after you approve it.
+
+Foki needs Microsoft Word or LibreOffice for the PDF. On a Mac, Word asks one time for access to a folder. Press "Select" and then "Grant Access".
+
+A document that you sent does not change any more. "New revision" makes the next one and shows what changed. "Add the signed PDF" stores the signed file next to it. Foki never signs.
+
+### Files to send
+
+"To send" shows your decks and flyers. Choose one or more, then press "Send" or "Download". If you connect a page in Notion, "Get the latest from Notion" gets the files of this page, also files that the page links in Google Drive. A file that you changed in the vault stays. Foki then shows that Notion has another version, and you choose.
+
+A repository can also build a deck for a client with GitHub Actions. It then shows below "New document". The entry is in `builds` of `meta/docset`.
+
+### Files in a report
+
+If a report or a result names a file of your vault, the file shows at the top. Press it to open or download it.
+
+## Tests with AskUI Desktop
+
+[AskUI Desktop](https://www.askui.com) tests a website or an app like a person: an agent looks at the screen and uses the mouse. Foki can show the results.
+
+1. In AskUI Desktop, open Settings, "CLI & MCP", and turn on MCP.
+2. In Foki, open Settings, "Tools", and press "Connect" at AskUI Desktop. Foki shows this entry on a Mac with AskUI Desktop. On other systems, add your own MCP server with the command `askui` and the argument `mcp`.
+3. Open Activity, "Tests". The tab is there after the connection.
+
+The tab shows the last run of each test plan. Tests that did not pass are on top. The small bars are the last runs of a test, and red means "failed".
+
+- **Run now** starts a test plan. You have 10 seconds for "Undo".
+- **Press a test** to read what happened. If it did not pass, an agent can look at it, or you put it on your list.
+- **A fixed time:** make a trigger in AskUI Desktop. AskUI Desktop starts the tests, not Foki. It must be open at this time.
+- **The daily run** gets the tests that did not pass, and proposes the repair as a card.
+
+Agents in Foki only read the tests. They cannot start a run and cannot change a test, because a run can use the whole computer. Foki reads the results from the AskUI project and does not copy them into your vault.
 
 ## Foki on your iPhone
 
@@ -283,7 +340,7 @@ What Foki does when two people work at the same time:
 
 Foki stops and tells you why, if:
 
-- another program started a merge and did not finish it
+- another program started a merge and did not finish it. Press "Finish it": your later changes stay, and Foki shows you both versions of each text
 - 25 files or more are missing and nobody said that this is right
 - somebody replaced the history of the repository
 - the repository is public

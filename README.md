@@ -117,6 +117,7 @@ The installers are not signed with a developer certificate yet. This is the reas
 | **Decide** | All proposals, one card at a time. A finished piece of work comes back as a card too, and it names the task that it follows from |
 | **List** | Your to-dos and the results of agents. Write "Call Dana tomorrow 15:00", and Foki reads the day, deadlines, repeats, subtasks, tags and projects. |
 | **Deals** | A small sales board. It shows when a CRM is connected, and an agent keeps it equal with your CRM. You choose its name and its stages. |
+| **Documents** | A tab of Deals. Fill your Word templates with a client, products and prices, and send the PDF after your approval. Your decks and flyers are there too, to download or to send |
 | **Numbers** | Your numbers with small charts, customers, marketing, a profit and loss table, your team and your OKRs. Press a number to see its history, its calculation and its source. |
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
 | **Settings** | Your company, runs, models, tools and your direction |
@@ -132,6 +133,10 @@ The installers are not signed with a developer certificate yet. This is the reas
 **Who pays, and who is on trial.** Connect a tool for payments, for example Stripe. Foki then lists each account with its plan, its payment and the day when the trial ends.
 
 ![The customers with their plan, their payment and the end of the trial](docs/customers.png)
+
+**Offers and contracts.** Put your Word templates into the vault. Foki fills them with the client and counts the prices from your list. No model writes a price or a legal text. You get a Word file and a PDF, and the email waits for your approval. See the [guide](docs/guide.md#offers-contracts-and-files-to-send).
+
+**Files in a report.** If an agent makes a PDF or a picture, the report and the card show it. Press it to open or download it.
 
 **Your own shortcuts.** Open Settings, General, press the button of a shortcut and then press your keys. This works for the quick entry, for search, for each action on a card and for each page.
 
