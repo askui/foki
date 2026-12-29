@@ -19,6 +19,7 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/notes.mjs` | Reads the deals from the notes of the vault |
 | `server/vault.mjs` | Writes notes about the data of the app into the vault: the folder `foki/` and one part of `CLAUDE.md` |
 | `server/serve.mjs`, `server/bridge.mjs` | Foki as an MCP server for Claude and other apps |
+| `server/sync.mjs` | A vault that several computers share over a private Git repository |
 | `server/code.mjs` | Changes in a repository: the copy, the branch, the check and the pull request |
 | `server/agent.mjs`, `server/claude.mjs` | The agent for models with an API key: the OpenAI chat format, and the Anthropic format with the official SDK |
 | `server/sample.mjs` | Invented sample data. In sample mode no agent starts and nothing is sent |
@@ -86,6 +87,11 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - Deals: `dealOn()` says if the page shows in this vault. It shows only if a CRM is connected in this vault (`crm()` in `settings.mjs`), and `noDeals` hides it. Connections belong to one vault. Only the tools of a Claude account are shared, and they count if this vault uses them.
 - Numbers: a press on a number opens `nOpen()`: the change over time, what is behind it (`more`), the calculation (`f`), the source (`s`), the day (`at`) and links (`nLinks()`). An entry without a source has no value for the user. `nPeople()` shows people with a quota, `nTree()` the org chart.
 - Accounts: the block `accounts` in `meta/numbers` shows customers one by one (`nAccounts()`, `nAccount()`): who pays, who is on trial, and when it ends. `accWhen()` counts the days from today, so the stored text never says "in 3 days". Red only with `late`. An agent writes the block from the payment tool. The use of an account (`used`, `stats`) needs an ID that both tools have, and permission: see "Usage for each account" in `prompts/_rules.md`.
+- Shared vault (`sync.mjs`): off, `hand` or `auto`. The mode is in `sync` of the settings on this computer, never in the vault. `round()` does all work: get, bring together, share. It makes the result beside the files (`git merge-tree` and an index of its own) and changes the folder only with the finished result, so the folder never holds conflict marks or a half merge. `blend()` gets changes by hand mode without sharing the own ones. Never add a second way that writes Git data.
+- Two versions of a document: `mergeDoc()` compares field by field, and lists entry by entry. `CARD` holds the fields that belong to the status, and `RANK` says which status is stronger. A mix must never give an approval that nobody made. A field with two values keeps the version of the others and asks the person (`.foki/sync.json`). Fields that only the app writes are in `QUIET`. If you add such a field, add it there.
+- What never leaves the computer: `changes()` holds back private documents and their files, keys (`NAMES`, `SECRET`), links and files above 50 MB. `OWN` holds the files of this computer. A public repository is refused.
+- Double work: `claim()` puts a mark into the repository before an agent starts (`fire()`), before a message goes out (`callTool()`) and before a planned run. Without an answer of the repository nothing starts and nothing goes out. Each new way to start work or to send needs this mark.
+- In a shared vault, the name and the shortcuts of the person stay on this computer (`OWN_ME` in `vaults.mjs`), and `vault.mjs` does not name the tools, because two computers would change these notes in turn for ever.
 - Private numbers: `meta/private` holds numbers about single people. `nMerge()` puts them into the section with the same id. Git ignores the file (`ignore()` in `vaults.mjs`), `vault.mjs` does not copy it into a note, and `find.mjs` marks it `private`, so no other app gets it. Keep all three.
 - Suggestions: `startSug()` makes a task with the type `Suggest`. The agent writes only into `meta/suggest`. `sugAdd()` writes the accepted ones into `meta/direction`.
 - The app had the name Steering until version 1.1 and Naucrates in version 1.2. `store.mjs` and `main.cjs` still accept the folders `~/.naucrates` and `~/.steering` and the variables `NAUCRATES_*` and `STEERING_*`.
@@ -106,4 +112,4 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 
 ## Test
 
-`npm run test:phone` tests the connection code of the iPhone app (Mac with Xcode only). `npm test` starts a server with an empty test database. It does not touch your settings or your data.
+`npm run test:phone` tests the connection code of the iPhone app (Mac with Xcode only). `npm test` starts a server with an empty test database. `scripts/test-sync.mjs` tests a shared vault with two computers and a local repository. Give one part to run it alone, for example `node scripts/test-sync.mjs merge`. It does not touch your settings or your data.

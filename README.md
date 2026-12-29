@@ -163,6 +163,10 @@ You can choose another model for each run. Runs start by a schedule, so look at 
 
 An agent can change files in a repository on GitHub. It edits a copy and has no shell and no Git. Foki makes a branch, runs your check and opens the pull request. Nothing in Foki merges. See the [guide](docs/guide.md#website-and-code-changes).
 
+## Share a vault
+
+A private Git repository brings one vault to your colleagues or your other computers. You share by hand, or Foki shares each change by itself. Two versions come together field by field, and Foki asks you only if two people changed the same text. Private cards and keys stay on your computer. See the [guide](docs/guide.md#share-a-vault).
+
 ## Tools
 
 You connect tools in Settings, "Tools". The page shows more than 30 known tools, for example Notion, Linear, GitHub, Gmail and Slack. You can also add your own MCP server with an address, a command or a JSON configuration.

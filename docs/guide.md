@@ -219,10 +219,51 @@ A vault is a folder with notes. It holds all data of Foki, so there is no second
 - **Turn it off:** Settings, General, "This vault" has one switch for these notes and one for the agent. To start the agent at once, use "Fill the vault" in Settings, Runs.
 - **Your own folders:** you can rename, add or delete folders. Then change the table in `CLAUDE.md`.
 - **Tables:** the files in `views/` need Obsidian 1.9 or newer. You need no plugin.
-- **Backup:** you can make the folder a private Git repository. An agent can then commit its changes. Logs, the state of the runs and private numbers in `.foki/` are not part of it. Do not make this repository public.
+- **Backup:** a private Git repository keeps all versions of the vault. See "Share a vault".
 
 **A folder from an older version:** the app adds only the folder `foki/` to a folder with files. If your `CLAUDE.md` still has the first sentence of the starter vault, the app fills it. To get the new vault, copy the parts that you want from [`vault/`](../vault) into your folder. Keep your own `CLAUDE.md`, `autonomy.md` and `preferences.md`.
 
+
+## Share a vault
+
+You can use one vault with colleagues, or on two computers of your own. A private Git repository, for example on GitHub, holds the shared version. Each person has a full copy of the vault on their computer.
+
+1. Install `git` (2.40 or newer) and the GitHub command line `gh`. Run `gh auth login` in a terminal. Foki uses this sign-in and stores no key.
+2. Make an empty, private repository.
+3. Open Settings, General, "Share this vault". Write `owner/name` and choose how you share.
+4. Your colleague opens Foki and presses the name of the vault, "From a repository".
+
+If your vault folder is a clone of a repository already, Foki finds it. You then only choose how you share.
+
+| Way | What happens |
+|---|---|
+| Automatically | Foki shares each change some seconds after you or an agent stop writing. Changes of others come about each minute |
+| By hand | You see the changed files, write a message and press "Share". Changes of others still come by themselves |
+
+What Foki does when two people work at the same time:
+
+- **Different fields of one task, or different places in one note:** both changes stay. You do nothing.
+- **The same text:** the vault gets the version of the others. The sidebar shows "1 text with 2 versions". You see both and choose one. For a note, you can also keep both.
+- **Two decisions on one card:** a finished card stays finished, and a "no" is stronger than a "yes". Foki shows you both.
+- **Two new tasks with the same number:** both stay. One gets a new number, and the links to it change too.
+- **One person deletes a task and the other one changes it:** the task stays.
+- **Two people approve the same card or send the same message:** one computer does it. Without a connection to the repository, no agent starts on a card and no message goes out.
+- **No connection:** you can work on. Your changes wait on your computer.
+
+Foki stops and tells you why, if:
+
+- another program started a merge and did not finish it
+- 25 files or more are missing and nobody said that this is right
+- somebody replaced the history of the repository
+- the repository is public
+
+What stays on your computer: private cards and their files, numbers about single people, logs, `.env` files, key files, and each file with a text that looks like a key. The dialog lists these files with the reason.
+
+Limits:
+
+- All people with access to the repository can read all other parts of the vault, also older versions of a text. A card that you make private later stays in the older versions.
+- A task has no owner yet. All people see the same list.
+- Do not put the vault into iCloud Drive or Dropbox and into a repository at the same time. Two sync programs in one folder can damage the repository.
 
 ## Shortcuts
 
