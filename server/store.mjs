@@ -15,7 +15,10 @@ export function readSecrets() { try { return JSON.parse(fs.readFileSync(FILE, 'u
 export function writeSecrets(fn) { const s = readSecrets(); fn(s); writePrivate(FILE, JSON.stringify(s, null, 1)); }
 // npm on Windows installs a program as a .cmd file, and Node does not start such a file. This gives the program behind it.
 export function behindCmd(f) { for (const m of fs.readFileSync(f, 'utf8').matchAll(/"%(?:~dp0|dp0%)\\?([^"%]+\.(?:[cm]?js|exe))"/gi)) if (!/(^|\\)node\.exe$/i.test(m[1])) return path.join(path.dirname(f), ...m[1].split('\\')); throw new Error('The app cannot read ' + f + '. Install Claude Code with its own installer.'); }
-export function launch(command, args, opts = {}) {
+// A command line has a limit: 32,767 characters on Windows, 128 KB for one text on Linux. A longer text goes to the standard input, where Claude Code reads it.
+export const tooLong = (text, limit = process.platform === 'win32' ? 20000 : 100000) => Buffer.byteLength(String(text)) > limit;
+export function launch(command, args, { text, ...opts } = {}) {
+  if (text && tooLong(text) && args.includes(text)) { const [, ...io] = [].concat(opts.stdio || ['pipe', 'pipe', 'pipe']), c = launch(command, args.filter(a => a !== text), { ...opts, stdio: ['pipe', ...io] }); c.stdin.on('error', () => { }); c.stdin.end(text); return c; }
   if (!/\.(cmd|bat)$/i.test(command)) return spawn(command, args, opts); const t = behindCmd(command);
   return /\.exe$/i.test(t) ? spawn(t, args, opts) : spawn(process.execPath, [t, ...args], { ...opts, env: { ...(opts.env || process.env), ELECTRON_RUN_AS_NODE: '1' } });
 }

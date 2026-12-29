@@ -71,7 +71,7 @@ export function makeCode({ find, folder, agent, read, write, repos, prompt, logF
     if (job) return; taken({ kill() { if (job) { job.stopped = true; if (job.child) end(job.child); } } });
     try {
       while ((job = queue.shift() || null)) {
-        const j = job, now = () => new Date().toISOString(), over = p => { const d = read(j.id); if (d?.status === 'running') write(j.id, { ...d, step: '', filed: false, at: now(), ...p }); }; let ok = false;
+        const j = job, now = () => new Date().toISOString(), over = p => { j.over = true; const d = read(j.id); if (d?.status === 'running') write(j.id, { ...d, step: '', filed: false, at: now(), ...p }); }; let ok = false;
         try { if (read(j.id)?.status !== 'running') continue; j.log = logFile(j.id); mark(j.id, j.log, 'RUNNING'); const r = await change(j); ok = true; over({ status: 'done', note: '', ...r }); }
         catch (e) { const t = e.message === 'stopped' ? '' : e.message; if (t) { try { fs.appendFileSync(j.log, '\n# ' + t + '\n'); } catch { } } over({ status: 'failed', result: t || 'You stopped this before the pull request was open.', ...(j.pr ? { pr: j.pr } : {}) }); }
         finally { mark(j.id, j.log, ok ? 'SUCCEEDED' : j.stopped ? 'STOPPED' : 'FAILED'); if (j.root) await fs.promises.rm(j.root, { recursive: true, force: true, maxRetries: 3 }).catch(() => { }); }
@@ -81,8 +81,9 @@ export function makeCode({ find, folder, agent, read, write, repos, prompt, logF
   return {
     look,
     // card: the text that the person approved. A later change of the file by an agent does not change the job.
-    add(id, card) { const d = read(id); if (!d || job?.id === id || queue.some(q => q.id === id)) return false; write(id, { ...d, status: 'running', step: 'Waits for its turn', result: '' }); queue.push({ id, card }); work().catch(e => console.error('[code]', e.message)); return true; },
-    stop(id) { const i = queue.findIndex(q => q.id === id); if (i >= 0) { queue.splice(i, 1); return true; } if (job?.id !== id) return false; job.stopped = true; if (job.child) end(job.child); return true; },
+    // A finished job still cleans up its copy. A new wish for the same card then waits in the queue.
+    add(id, card) { const d = read(id); if (!d || job?.id === id && !job.over || queue.some(q => q.id === id)) return false; write(id, { ...d, status: 'running', step: 'Waits for its turn', result: '' }); queue.push({ id, card }); work().catch(e => console.error('[code]', e.message)); return true; },
+    stop(id) { const i = queue.findIndex(q => q.id === id); if (i >= 0) { queue.splice(i, 1); return true; } if (job?.id !== id || job.over) return false; job.stopped = true; if (job.child) end(job.child); return true; },
     has: id => job?.id === id || queue.some(q => q.id === id), refs: () => [job, ...queue].filter(Boolean).map(q => 'items/' + q.id)
   };
 }
