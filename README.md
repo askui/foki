@@ -19,7 +19,7 @@ The app runs on your computer, with your own model and your own MCP servers. Age
 ## How it works
 
 1. **An agent proposes.** It reads your email, your calendar, your CRM or your issues, and writes a card. The card says what happens, why, and which text goes out.
-2. **You decide.** Swipe right to approve and left to reject. You can also change the text or add context.
+2. **You decide.** Swipe right to approve, left to reject and up to see it later. You can also change the text or add context.
 3. **An agent does the work.** You see each run and its result.
 4. **It learns.** If you reject a card, you can say why. The agent reads this before it proposes again.
 

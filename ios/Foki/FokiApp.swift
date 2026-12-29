@@ -39,25 +39,34 @@ struct Status: View {
             if m.open == nil { Button { adding = true } label: { Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 36, height: 28, alignment: .trailing).contentShape(Rectangle()) }.foregroundStyle(Color.primary).accessibilityLabel("New task") }
         }.sheet(isPresented: $adding) { AddView().foregroundStyle(Color.primary).presentationDetents([.medium, .large]) }.font(.footnote).foregroundStyle(m.last == nil ? .secondary : .primary).padding(.horizontal, 16).padding(.vertical, 8).background(Color(.systemBackground))
     }
-    func label(_ c: Change) -> String { c.gone == true ? "Deleted." : c.done == true ? "Done." : (c.n ?? 0) > 0 ? "Changed." : ["delete": "Deleted.", "approve": "Approved.", "draft": "An agent makes the draft.", "reject": "Rejected.", "change": "An agent changes it.", "file": "Filed.", "finish": "Done.", "add": "Added.", "edit": "Changed.", "measure": "Saved.", "run": "The run starts."][c.act] ?? "Saved." }
+    func label(_ c: Change) -> String { c.gone == true ? "Deleted." : c.done == true ? "Done." : (c.n ?? 0) > 0 ? "Changed." : c.act == "later" ? "Back: " + Day.name(c.when ?? "") + "." : ["delete": "Deleted.", "approve": "Approved.", "draft": "An agent makes the draft.", "reject": "Rejected.", "change": "An agent changes it.", "file": "Filed.", "finish": "Done.", "add": "Added.", "edit": "Changed.", "measure": "Saved.", "run": "The run starts."][c.act] ?? "Saved." }
 }
 
 struct DecideView: View {
     @EnvironmentObject var m: Model
     @State private var off: CGSize = .zero
     @State private var ask: Ask?
+    private enum Way { case up, side, text }
+    @State private var way: Way?     // what this movement does. It stays the same until the finger leaves, so a scroll that reaches the end never moves the card
+    @State private var end = true    // the text of the card is at its end, so a swipe up moves the card
     struct Ask: Identifiable { var card: Card, act: String; var id: String { card.id + act } }
     var body: some View {
         VStack(spacing: 14) {
             if let x = m.cards.first {
                 ZStack {
                     if m.cards.count > 1 { CardView(x: m.cards[1]).scaleEffect(0.96).offset(y: 10).opacity(0.6).allowsHitTesting(false).accessibilityHidden(true) }
-                    CardView(x: x).id(x.id).offset(x: off.width).rotationEffect(.degrees(off.width / 30))
+                    CardView(x: x) { end = $0 }.id(x.id).offset(off).rotationEffect(.degrees(off.width / 30))
                         .overlay(alignment: off.width > 0 ? .topLeading : .topTrailing) { if abs(off.width) > 30 { Text(off.width > 0 ? yes(x) : no(x)).font(.headline).padding(12).background(.background, in: Capsule()).padding(16) } }
-                        .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { g in if abs(g.translation.width) > abs(g.translation.height) { off = g.translation } }.onEnded { g in
+                        .overlay(alignment: .top) { if off.height < -30 { Text("Later").font(.headline).padding(12).background(.background, in: Capsule()).padding(16) } }
+                        .accessibilityAction(named: "Later") { later(x) }
+                        .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { g in
+                            let t = g.translation; if way == nil { way = abs(t.width) > abs(t.height) ? .side : t.height < 0 && end ? .up : .text }; if way == .text { return }
+                            off = way == .up ? CGSize(width: 0, height: min(0, t.height)) : CGSize(width: t.width, height: 0)
+                        }.onEnded { g in
+                            let was = way; way = nil; if was == .text { return }; if was == .up { if off.height < -110 || off.height < -40 && g.predictedEndTranslation.height < -260 { later(x) } else { withAnimation(.spring) { off = .zero } }; return }
                             let w = off.width; if w > 110 { go(x, true) } else if w < -110 { go(x, false) } else { withAnimation(.spring) { off = .zero } } })
                 }
-                if x.sends { Text(x.mail == true ? "The draft goes to nobody. You send it in Gmail." : "This card sends a message. Approve it on your computer.").font(.footnote).foregroundStyle(.secondary) }
+                HStack { if x.sends { Text(x.mail == true ? "The draft goes to nobody. You send it in Gmail." : "This card sends a message. Approve it on your computer.").font(.footnote).foregroundStyle(.secondary) }; Spacer(); Button("Later") { later(x) }.font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 6).frame(minHeight: 32).contentShape(Rectangle()) }
                 HStack(spacing: 10) {
                     Button(no(x)) { go(x, false) }.buttonStyle(Quiet())
                     if x.state != "finished" { Button(x.you && x.state == "open" ? "Agent" : "Change") { ask = Ask(card: x, act: "change") }.buttonStyle(Quiet()) }
@@ -69,6 +78,7 @@ struct DecideView: View {
     }
     func yes(_ x: Card) -> String { x.state == "finished" ? "Got it" : x.state == "stuck" ? "I did it" : x.you ? "Done" : x.mail == true ? "Draft" : "Approve" }
     func no(_ x: Card) -> String { x.state == "finished" ? "Wrong" : "Reject" }
+    func later(_ x: Card) { withAnimation(.easeOut(duration: 0.2)) { off = CGSize(width: 0, height: -900) } completion: { m.later(x); off = .zero } }
     func go(_ x: Card, _ right: Bool) {
         let back = { withAnimation(.spring) { off = .zero } }
         if right, x.sends, x.mail != true { return back() }
@@ -80,6 +90,9 @@ struct DecideView: View {
 
 struct CardView: View {
     let x: Card
+    var end: (Bool) -> Void = { _ in }
+    @State private var tall: CGFloat = 0
+    @State private var low: CGFloat = 0
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -93,7 +106,9 @@ struct CardView: View {
                 part("What happens", x.after == x.title ? "" : x.after); part("Why", x.why); part("Text", x.draft)
                 if let u = URL(string: x.link), !x.link.isEmpty { Link("Open " + (u.host ?? "link"), destination: u).underline() }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
-        }.scrollBounceBehavior(.basedOnSize).background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22)).clipShape(RoundedRectangle(cornerRadius: 22)).shadow(color: .black.opacity(0.07), radius: 14, y: 5)
+                .background(GeometryReader { g in Color.clear.onAppear { low = g.frame(in: .named("card")).maxY }.onChange(of: g.frame(in: .named("card")).maxY) { _, v in low = v } })
+        }.coordinateSpace(.named("card")).background(GeometryReader { g in Color.clear.onAppear { tall = g.size.height }.onChange(of: g.size.height) { _, v in tall = v } })
+        .onChange(of: low <= tall + 4, initial: true) { _, v in end(v) }.scrollBounceBehavior(.basedOnSize).background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22)).clipShape(RoundedRectangle(cornerRadius: 22)).shadow(color: .black.opacity(0.07), radius: 14, y: 5)
     }
     @ViewBuilder func part(_ t: String, _ s: String) -> some View { if !s.isEmpty, x.state != "finished" { VStack(alignment: .leading, spacing: 4) { Text(t).font(.footnote).foregroundStyle(.secondary); Text(s).contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = s } } } } }
 }

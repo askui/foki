@@ -109,6 +109,7 @@ export function makePhone({ list, readDoc, writeDoc, vault, work, crm = () => fa
     if (c.act === 'approve') { if (fresh(x)) throw bad('This card is finished.'); if (sends(x)) throw bad('This card sends a message. Approve it on your computer.'); if (x.needsNote && !note && !stuck(x)) throw bad('Write your answer first. The agent needs it.');
       put({ status: 'approved', act: '', result: '', sent: '', learned: '', note: stuck(x) ? 'The person did the manual step. Continue from there. The step was: ' + (x.result || '') + (note ? ' The note: ' + note : '') : note }); return { agent: stuck(x) || x.kind !== 'you' }; }
     if (c.act === 'reject') { if (fresh(x)) throw bad('This card is finished.'); put({ status: 'rejected', act: '', note, result: '', sent: '', learned: '' }); return { agent: !!note }; }
+    if (c.act === 'later') { if (!open(x)) throw bad('This card is not open any more.'); const d = D(c.when); if (!d) throw bad('The day is missing.'); put({ at: x.at, later: new Date(d + 'T08:00').toISOString(), laterAt: now }); return {}; }
     if (c.act === 'change') { if (!note) throw bad('Write what must change.'); put({ status: stuck(x) || x.kind === 'you' && !fresh(x) ? 'approved' : 'context', act: '', asked: (Array.isArray(x.asked) ? x.asked : []).concat({ at: now, note }).slice(-10), note, result: '', sent: '', learned: '', ...(x.kind === 'you' && !fresh(x) ? { kind: 'agent', needsNote: '' } : {}) }); return { agent: true }; }
     throw bad('The phone cannot do this.');
   }

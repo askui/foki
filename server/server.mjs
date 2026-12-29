@@ -208,7 +208,7 @@ function codeCards(text) {
 function codeAfter(mine) { for (const [id, card] of Object.entries(mine)) try { const d = readDoc('items', id); if (!d?.repo || !['approved', 'running'].includes(d.status)) continue; if (/^T-/.test(id)) code.add(id, { ...card, repo: d.repo }); else writeDoc('items', id, { ...d, status: 'open', sent: '', note: '', step: '', rev: (d.rev || 1) + 1, at: new Date().toISOString() }); } catch (e) { console.error('[code]', id, e.message); } }
 // ---------- the repository of the vault (sync.mjs) ----------
 const sync = makeSync({
-  find: findCommand, dir: () => vaults.there(vaults.cur()) ? vaults.folder() : '', on: () => !config.sample && !!config.ready, busy: () => running.size > 0, person: () => config.me?.name || '',
+  find: findCommand, dir: () => vaults.there(vaults.cur()) ? vaults.folder() : '', on: () => !config.sample && !!config.ready, busy: () => running.size > 0, person: () => config.me?.name || '', gits: path.join(HOME, 'git'),
   get: () => config.sync || {}, set: x => { vaults.save(c => { c.sync = { ...(c.sync || {}), ...x }; if (x.mode) c.shared = true; }); config = loadConfig(); vault.changed(); },
   tell: () => { config = loadConfig(); const d = 'data: ' + JSON.stringify({ sync: sync.state() }) + '\n\n'; for (const c of clients) c.write(d); }
 });

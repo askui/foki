@@ -285,6 +285,8 @@ enum Day {
     static var today: String { text(Date()) }
     static func text(_ d: Date) -> String { f.string(from: d) }
     static func date(_ s: String) -> Date? { f.date(from: s) }
+    /// The day for "Later": the next workday, the same as on the computer
+    static func work(after d: Date = Date()) -> String { let c = Calendar.current; var n = d; repeat { n = c.date(byAdding: .day, value: 1, to: n) ?? n.addingTimeInterval(86400) } while [1, 7].contains(c.component(.weekday, from: n)); return text(n) }
     /// "Today", "Tomorrow", "Friday" or "3 Mar"
     static func name(_ s: String, _ today: String = Day.today) -> String {
         guard let d = date(s), let t = date(today) else { return s }; let n = Calendar.current.dateComponents([.day], from: t, to: d).day ?? 0, f = DateFormatter(); f.locale = Locale(identifier: "en_GB")

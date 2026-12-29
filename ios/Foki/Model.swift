@@ -93,6 +93,8 @@ import UIKit
         } catch DoorError.removed { forget(); message = "Your computer removed this phone. Connect it again." } catch DoorError.refused(let t) { near = false; message = t } catch { near = false }
     }
 
+    /// The card leaves and comes back on the next workday.
+    func later(_ x: Card) { var c = Change(vault: saved.state?.vault.id ?? "", act: "later", item: x.id, title: x.title, at: x.at, rev: x.rev); c.when = Day.work(); add(c) }
     func decide(_ x: Card, _ act: String, note: String = "") { add(Change(vault: saved.state?.vault.id ?? "", act: act, item: x.id, title: x.title, note: note, at: x.at, rev: x.rev)) }
     /// "x" is the task with its new text, day, deadline, priority and subtasks.
     func edit(_ x: Job) { moved = nil; before = saved.queue.last { $0.act == "edit" && $0.item == x.id }; last = saved.edit(x, text: x.title, when: x.when, due: x.due); wait = Date().addingTimeInterval(Self.undo); write() }

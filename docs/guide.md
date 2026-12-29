@@ -156,7 +156,7 @@ Open a task and press a name. The app sends a Slack message in your name after 1
 
 "Add a person" finds a colleague in your Slack by name. Without a connection to Slack, you can write the member ID.
 
-"Later" on Decide moves a card to the next workday. The key L does the same. The key G opens the list of people.
+Swipe a card up to see it later. It comes back on the next workday at 08:00. The button "Later" and the key L do the same. The message has "Undo" and "Another time". A long card scrolls first: swipe up again at the end of its text. All cards for later are in Activity, Later. The key G opens the list of people.
 
 ## Waiting
 
@@ -188,6 +188,7 @@ With a free Apple account the app stops after 7 days. Then press Run again. With
 - **Same network:** the phone talks to your computer directly and encrypted, in the same private network. All other devices stay blocked.
 - **Offline:** the phone keeps a copy. You can decide, write tasks, change them, finish or delete them, link them to a goal, and enter the number of a goal. The changes wait on the phone.
 - **To do:** the same parts as on the computer. Press a task: it opens in its place in the list. There you change its title, note, subtasks, day, priority and deadline. Press beside it or "Done" to close it. Hold a task and drag it to give it another place. While you drag, the bottom shows High, Today, Evening, Tomorrow, Any time and Someday: drop the task there to move it, also into a part that is empty. It saves by itself. Swipe a task left to delete it, right to give it a high priority. "Undo" shows at the top for 6 seconds.
+- **Decide:** swipe right to approve, left to reject and up for later. A card for later comes back on the next workday.
 - **New task:** press "+" at the top right on each page, also on Decide. Write the title and the notes, and choose the day, the deadline, the goal and who does it.
 - **Clients and deals:** both are at the top of Numbers. Clients come from the accounts of the page Numbers, and deals show if a CRM is connected. Press one to see its details, or to give an agent a task about it.
 - **Runs:** open More and press "Start". The run works on your computer. If your computer is away for more than an hour, it does not start.
@@ -263,7 +264,7 @@ Limits:
 
 - All people with access to the repository can read all other parts of the vault, also older versions of a text. A card that you make private later stays in the older versions.
 - A task has no owner yet. All people see the same list.
-- Do not put the vault into iCloud Drive or Dropbox and into a repository at the same time. Two sync programs in one folder can damage the repository.
+- A vault can be in iCloud Drive or Dropbox and in a repository at the same time, if the Git data is outside the drive. Foki offers "Move the Git data" for such a folder. It moves the content of `.git` to `~/.foki/git`, and the notes stay. After that, share this vault only from this computer. On another computer with the same drive, Foki shows that the Git data is not there and changes nothing. A colleague opens the vault from the repository, not from your drive.
 
 ## Shortcuts
 

@@ -11,7 +11,7 @@ const parse = t => { try { return JSON.parse(t); } catch { return undefined; } }
 // ---------- two versions of one document ----------
 // The status of a card and what belongs to it stay together. The stronger one stays: finished work first, and a "no" is stronger than a "yes", so a mix never starts an agent.
 const CARD = ['status', 'note', 'result', 'sent', 'step', 'filed', 'learned', 'stopped', 'taken', 'mail', 'act'], RANK = ['done', 'running', 'rejected', 'context', 'approved', 'delegated', 'waiting', 'failed', 'open'];
-const QUIET = new Set(['at', 'rev', 'rank', 'n', 'sent', 'step', 'filed', 'learned', 'next', 'by', 'src', 'checked']); // the app writes these. A question about them helps nobody.
+const QUIET = new Set(['at', 'rev', 'rank', 'n', 'sent', 'step', 'filed', 'learned', 'next', 'by', 'src', 'checked', 'later', 'laterAt']); // the app writes these. A question about them helps nobody.
 const ASK_META = new Set(['direction', 'company', 'people']); // the other documents in meta/ come from agents and tools, and the next run writes them again
 const KEYS = ['id', 'slug', 'key', 't', 'text', 'title', 'name', 'k', 'date'];
 export async function mergeDoc(b, o, t, { file = '', lines, asks = [] } = {}) {
@@ -55,7 +55,7 @@ export function repoUrl(t) {
 }
 const short = u => path.isAbsolute(String(u || '')) ? path.basename(u, '.git') : String(u || '').replace(/^https?:\/\/([^@/]*@)?/, '').replace(/^ssh:\/\//, '').replace(/^[\w.-]+@([\w.-]+):/, '$1/').replace(/^github\.com\//, '').replace(/\.git$/, '');
 
-export function makeSync({ find, dir, get, set, busy = () => false, on = () => true, tell = () => { }, person = () => '', quiet = 20000, every = 60000 }) {
+export function makeSync({ find, dir, get, set, busy = () => false, on = () => true, tell = () => { }, person = () => '', gits = '', quiet = 20000, every = 60000 }) {
   let st = { at: 'off' }, chain = Promise.resolve(), dirty = 0, last = 0, moving = false;
   const mode = () => on() && dir() ? get().mode || '' : '', put = x => { const n = { ...st, ...x }; if (same(n, st)) return; st = n; tell(); };
   const env = more => { const e = { ...process.env }; for (const k of Object.keys(e)) if (/^GIT_(?!CONFIG_(GLOBAL|SYSTEM|NOSYSTEM)$|SSL_)/.test(k)) delete e[k]; return { ...e, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1', GIT_ALLOW_PROTOCOL: 'https:ssh:file', GIT_LFS_SKIP_SMUDGE: '1', SSH_ASKPASS_REQUIRE: 'never', GH_PROMPT_DISABLED: '1', ...more }; };
@@ -86,13 +86,23 @@ export function makeSync({ find, dir, get, set, busy = () => false, on = () => t
   const device = () => { let d = get().device; if (!d) { d = crypto.randomBytes(8).toString('hex'); set({ device: d }); } return d; };
 
   // ---------- the folder ----------
+  // In a cloud drive, the notes can stay. The Git data cannot: the drive copies its files one by one and in any order. "apart" moves them into a folder of this computer, and ".git" becomes a small file with the address.
+  const CLOUD = /com~apple~CloudDocs|\/Library\/CloudStorage\/|\/(Dropbox|OneDrive[^/]*|Google Drive)\//i;
+  const away = d => { try { const f = path.join(d, '.git'); if (!fs.statSync(f).isFile()) return false; const p = /^gitdir: (.+)$/m.exec(fs.readFileSync(f, 'utf8'))?.[1].trim(); return !!p && !fs.existsSync(path.resolve(d, p)); } catch { return false; } };
+  const place = d => { fs.mkdirSync(gits, { recursive: true, mode: 0o700 }); return path.join(gits, path.basename(d).replace(/[^\w.-]+/g, '-') + '-' + crypto.randomBytes(4).toString('hex')); };
+  async function apart() {
+    const d = dir(), g = d && path.join(d, '.git'); if (!d || !gits) throw bad('Choose a vault first.'); if (busy()) throw bad('An agent works now. Try again after it ends.', 409); if (away(d)) throw bad(AWAY); if (!fs.existsSync(g)) throw bad('This vault has no repository.');
+    if (!fs.lstatSync(g).isDirectory()) throw bad('The Git data of this vault is in another folder already.'); if (CLOUD.test(gits + '/')) throw bad('The folder for the Git data is in a cloud drive too.'); if (fs.existsSync(path.join(g, 'index.lock'))) throw bad('Another Git program works in this folder. Try again after it ends.');
+    if (['modules', 'worktrees'].some(x => fs.existsSync(path.join(g, x)))) throw bad('This repository has other folders that belong to it. Move its Git data by hand.'); await look().catch(e => { if (e.at !== 'open') throw e; });
+    const to = place(d); await git('init', '-q', '--separate-git-dir', to); if (!fs.existsSync(path.join(to, 'HEAD')) || away(d)) throw stop('error', 'The Git data did not move.');
+  }
   async function look() {
-    const d = dir(); if (!d) return { at: 'none' }; if (!fs.existsSync(path.join(d, '.git'))) { const up = await raw(['rev-parse', '--show-toplevel'], {}).catch(() => ({ code: 1 })); return up.code ? { at: 'none' } : { at: 'inside', url: '' }; }
+    const d = dir(); if (!d) return { at: 'none' }; if (away(d)) throw stop('error', AWAY); if (!fs.existsSync(path.join(d, '.git'))) { const up = await raw(['rev-parse', '--show-toplevel'], {}).catch(() => ({ code: 1 })); return up.code ? { at: 'none' } : { at: 'inside', url: '' }; }
     const local = names((await git('config', '--local', '--list', '--name-only', '-z')).out), ill = local.find(k => DANGER.test(k)); if (ill) throw stop('danger', 'The Git settings of this folder can start a program (' + ill + '). Foki does not use such a folder. Remove this setting first.');
     const v = /(\d+)\.(\d+)/.exec(await one('--version')); if (+v?.[1] < 2 || +v?.[1] === 2 && +v[2] < 40) throw stop('error', 'Your Git is too old for this (' + v[0] + '). Install version 2.40 or newer.');
     const gd = path.resolve(d, await one('rev-parse', '--git-dir')), open = [['MERGE_HEAD', 'merge'], ['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert'], ['BISECT_LOG', 'bisect']].find(([f]) => fs.existsSync(path.join(gd, f)));
     const branch = (await git('symbolic-ref', '--short', '-q', 'HEAD', { ok: true })).out.trim(), rems = (await one('remote')).split('\n').filter(Boolean), remote = branch && (await git('config', 'branch.' + branch + '.remote', { ok: true })).out.trim() || (rems.includes('origin') ? 'origin' : rems.length === 1 ? rems[0] : ''), url = remote && remote !== '.' ? (await git('remote', 'get-url', remote, { ok: true })).out.trim() : '';
-    const base = { url: url.replace(/(https?:\/\/)[^@/]*@/, '$1'), branch, cloud: /com~apple~CloudDocs|\/(Dropbox|OneDrive[^/]*|Google Drive)\//i.test(d + '/') };
+    const base = { url: url.replace(/(https?:\/\/)[^@/]*@/, '$1'), branch, cloud: CLOUD.test(gd + '/') };
     if (open) { const files = names((await git('diff', '--name-only', '--diff-filter=U', '-z')).out); throw stop('open', 'Another program started a ' + open[1] + ' in this folder and did not finish it.' + (files.length ? ' ' + files.length + (files.length === 1 ? ' file has' : ' files have') + ' two versions: ' + files.slice(0, 3).join(', ') + (files.length > 3 ? ' and more' : '') + '.' : '') + ' Finish it there. Foki changes nothing before that.', { base }); }
     if (!branch) throw stop('error', 'The folder is on no branch. Choose a branch in your Git program first.', { base }); if (!url) return { at: 'noremote', ...base };
     const lock = path.join(gd, 'index.lock'); if (fs.existsSync(lock)) throw stop('wait', Date.now() - fs.statSync(lock).mtimeMs > 6e5 ? 'Another Git program stopped and left a lock: ' + lock + '. If no Git program works now, delete this file.' : 'Another Git program works in this folder now.', { base });
@@ -171,6 +181,7 @@ export function makeSync({ find, dir, get, set, busy = () => false, on = () => t
 
   // ---------- one round: get, bring together, share ----------
   async function anonymous(url) { const m = /^(?:https:\/\/|ssh:\/\/(?:[\w.-]+@)?|[\w.-]+@)(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)[/:](.+?)(?:\.git)?$/.exec(url); if (!m) return false; const r = await raw(['-c', 'credential.helper=', '-c', 'credential.https://github.com.helper=', 'ls-remote', 'https://' + m[1] + '/' + m[2] + '.git', 'HEAD'], { cwd: os.tmpdir(), ms: 20000 }).catch(() => ({ code: 1 })); return r.code === 0; }
+  const AWAY = 'The Git data of this vault is on another computer. Share the vault from that computer. Here you can read and write the notes.';
   const PUBLIC = 'This repository is public. Everybody on the internet could read your vault. Make it private first.';
   async function round({ share = false, message = '', sure = false, take = false } = {}) {
     const L = await look(); if (L.at !== 'ok') { put({ mode: mode(), msg: '', todo: 0, ...L }); return st; } const info = { mode: mode(), url: L.url, branch: L.branch, cloud: L.cloud }; st.url = L.url;
@@ -227,11 +238,11 @@ export function makeSync({ find, dir, get, set, busy = () => false, on = () => t
   async function connect(t) {
     const url = repoUrl(t), d = dir(); if (!d) throw bad('Choose a vault first.'); const L = await look(); if (L.at === 'inside') throw bad('This vault is a part of a larger repository. Foki needs a folder that is a repository of its own.'); if (L.url) throw bad('This vault has a repository already: ' + short(L.url));
     st.url = url; const heads = await raw(['ls-remote', '--heads', url]); if (heads.code) throw why(heads.err); if (heads.out.trim()) throw bad('There are files in this repository already. Open it as a vault of its own: "Open another vault", then "From a repository".'); if (await anonymous(url)) throw bad(PUBLIC);
-    if (L.at === 'none') await git('init', '-q', '-b', 'main'); await git('remote', 'add', 'origin', url); return look();
+    if (L.at === 'none') await git('init', '-q', '-b', 'main'); await git('remote', 'add', 'origin', url); if (L.at === 'none' && gits && CLOUD.test(d + '/')) await apart(); return look();
   }
   async function clone(t, parent, name) {
     const url = repoUrl(t), n = String(name || short(url).split('/').pop() || '').replace(/[\\/:*?"<>|\0-\x1f]/g, ' ').trim().replace(/^\.+/, '').slice(0, 60), at = path.resolve(parent), d = path.join(at, n); if (!n) throw bad('Write a name.'); if (!fs.existsSync(at)) throw bad('This folder does not exist: ' + at); if (fs.existsSync(d) && fs.readdirSync(d).length) throw bad('There is a folder "' + n + '" with files already. Choose another name.');
-    st.url = url; if (await anonymous(url)) throw bad(PUBLIC); const r = await raw(['clone', '-q', '--no-tags', '-o', 'origin', '--', url, d], { cwd: at, ms: 1200000 }); if (r.code) throw why(r.err); return { dir: d, empty: !!(await raw(['rev-parse', '-q', '--verify', 'HEAD'], { cwd: d })).code };
+    st.url = url; if (await anonymous(url)) throw bad(PUBLIC); const r = await raw(['clone', '-q', '--no-tags', '-o', 'origin', ...(gits && CLOUD.test(d + '/') ? ['--separate-git-dir', place(d)] : []), '--', url, d], { cwd: at, ms: 1200000 }); if (r.code) throw why(r.err); return { dir: d, empty: !!(await raw(['rev-parse', '-q', '--verify', 'HEAD'], { cwd: d })).code };
   }
   async function answer(id, keepWhat) {
     const a = (mem().asks || []).find(x => x.id === id); if (!a) throw bad('This question is not open any more.'); if (!['mine', 'theirs', 'both'].includes(keepWhat)) throw bad('Choose one version.'); if (busy()) throw bad('An agent works now. Try again after it ends.', 409); const f = path.join(dir(), a.file), write = (p, t) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p + '.tmp', t); fs.renameSync(p + '.tmp', p); };
@@ -244,7 +255,7 @@ export function makeSync({ find, dir, get, set, busy = () => false, on = () => t
   async function handle(method, p, b = {}) {
     if (!on()) throw bad('The sample data has no repository.'); if (method === 'GET') return detail();
     if (p === '/mode') { const m = b.mode; if (!['', 'hand', 'auto'].includes(m)) throw bad('Choose how to share.'); if (m) { const L = await look(); if (L.at !== 'ok') throw bad(L.at === 'inside' ? 'This vault is a part of a larger repository. Foki needs a folder that is a repository of its own.' : 'Connect a repository first.'); if (await anonymous(L.url)) throw bad(PUBLIC); } else await release(Object.keys(mem().claims || {})).catch(() => { }); set({ mode: m }); st = { at: m ? 'ok' : 'off', url: st.url }; if (m) await go({ share: m === 'auto', first: true }); tell(); return state(); }
-    if (p === '/connect') { await connect(b.url); return detail(); } if (p === '/share') { await go({ share: true, click: true, message: b.message, sure: !!b.sure, take: !!b.take }); return state(); }
+    if (p === '/apart') { const r = chain.then(apart); chain = r.catch(() => { }); await r; return detail(); } if (p === '/connect') { await connect(b.url); return detail(); } if (p === '/share') { await go({ share: true, click: true, message: b.message, sure: !!b.sure, take: !!b.take }); return state(); }
     if (p === '/get') { await go({ share: mode() === 'auto', click: true }); return state(); } if (p === '/answer') return answer(b.id, b.keep); throw bad('This is not known.', 404);
   }
   return { state, handle, clone, claim, release, go, tick, touch: f => { if (!/^\.git(\/|$)/.test(f) && !OWN.test(f)) dirty = Date.now(); }, reset: () => { st = { at: 'off' }; dirty = 0; last = 0; }, idle: () => chain, close: () => clearInterval(timer), quiet: () => { dirty = 1; last = 0; } };
