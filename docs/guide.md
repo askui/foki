@@ -185,9 +185,13 @@ With a free Apple account the app stops after 7 days. Then press Run again. With
 **Connect it.** In Foki on the computer, open Settings, General, and press "Connect a phone". Scan the code with the app. Allow "Local Network" on the phone. If macOS asks about incoming connections for Foki, allow them.
 
 - **Same network:** the phone talks to your computer directly and encrypted, in the same private network. All other devices stay blocked.
-- **Offline:** the phone keeps a copy. You can decide, write tasks, change them, finish or delete them, and enter the number of a goal. The changes wait on the phone.
+- **Offline:** the phone keeps a copy. You can decide, write tasks, change them, finish or delete them, link them to a goal, and enter the number of a goal. The changes wait on the phone.
 - **To do:** the same parts as on the computer. Press a task: it opens in its place in the list. There you change its title, note, subtasks, day, priority and deadline. Press beside it or "Done" to close it. It saves by itself. Swipe a task left to delete it, right to give it a high priority, or hold it for more. "Undo" shows at the top for 6 seconds.
-- **On the go, over iCloud:** in the app, open Phone and turn on "Sync over iCloud". Choose your vault, if it is in iCloud Drive, or choose "iCloud Drive" itself. Press "Open". Then open the app one time in the same Wi-Fi as your computer. From then on, the phone and the computer leave encrypted files there: in a vault in the hidden folder `.foki/phone`, else in a folder "Foki". Only these two can read them. Your computer must be on, with Foki open, to take the changes. If it is off, they wait. macOS can ask if Foki may use iCloud Drive: allow it.
+- **New task:** press "+" at the top right on each page, also on Decide. Write the title and the notes, and choose the day, the deadline, the goal and who does it.
+- **Clients and deals:** both are at the top of Numbers. Clients come from the accounts of the page Numbers, and deals show if a CRM is connected. Press one to see its details, or to give an agent a task about it.
+- **Runs:** open More and press "Start". The run works on your computer. If your computer is away for more than an hour, it does not start.
+- **Notifications:** one time each day, the phone shows your open tasks for the day. A task with a time has its own notification. You set the time in More, or turn it off. The phone plans them itself for 7 days, so open the app at least one time each week. It cannot tell you about a new card while the app is closed.
+- **On the go, over iCloud:** in the app, open More and turn on "Sync over iCloud". Choose your vault, if it is in iCloud Drive, or choose "iCloud Drive" itself. Press "Open". Then open the app one time in the same Wi-Fi as your computer. From then on, the phone and the computer leave encrypted files there: in a vault in the hidden folder `.foki/phone`, else in a folder "Foki". Only these two can read them. Your computer must be on, with Foki open, to take the changes. If it is off, they wait. macOS can ask if Foki may use iCloud Drive: allow it.
 - **Goals:** press a key result to see its progress, its source and the work for it.
 - **Changed cards:** if a card changed on the computer in the meantime, your decision does not count and the card comes back.
 - **Messages:** a card that sends an email, an invite or a Slack message needs the button on the computer. For an email, the phone has "Draft in Gmail": an agent makes the draft, and you send it in Gmail.
@@ -228,6 +232,7 @@ Open Settings, General. Press the button of a shortcut and then press your keys.
 | Quick entry, from each app | Control, Option, Space (Control, Alt, Space on Windows) |
 | Search | Command K (Control K on Windows and Linux) |
 | Write what you need | N |
+| New task, on the page List | Space |
 | Approve, reject | Arrow right, arrow left |
 | Accept the card | Enter, also from the note. This key is fixed. Shift and Enter makes a new line |
 | Card before, next card | Arrow up, arrow down |

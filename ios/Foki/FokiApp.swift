@@ -21,7 +21,7 @@ struct MainView: View {
             ListView().tabItem { Label("To do", systemImage: "checkmark.circle") }
             NumbersView().tabItem { Label("Numbers", systemImage: "chart.bar") }
             GoalsView().tabItem { Label("Goals", systemImage: "flag") }
-            PhoneView().tabItem { Label("Phone", systemImage: "iphone") }
+            PhoneView().tabItem { Label("More", systemImage: "ellipsis") }
         } }
         .alert("Foki", isPresented: Binding(get: { !m.message.isEmpty }, set: { if !$0 { m.message = "" } })) { Button("OK") { m.message = "" } } message: { Text(m.message) }
     }
@@ -30,15 +30,17 @@ struct MainView: View {
 /// One line: is the computer there, and what waits for it. "Undo" shows here after a decision.
 struct Status: View {
     @EnvironmentObject var m: Model
+    @State private var adding = false
     var body: some View {
         let n = m.saved.queue.count
         HStack {
             if m.open != nil { Text("Changes save when you close the task").lineLimit(1); Spacer(); Button("Done") { withAnimation { m.close() } }.fontWeight(.semibold).foregroundStyle(Color.primary) }
             else if let c = m.last { Text(label(c)).lineLimit(1); Spacer(); Button("Undo") { withAnimation { m.undo() } }.fontWeight(.semibold) }
             else { Text((m.near ? "Connected" : m.root != nil ? "Over iCloud" + (m.saved.synced.map { ", " + ($0.formatted(Calendar.current.isDateInToday($0) ? .dateTime.hour().minute() : .dateTime.day().month().hour().minute())) } ?? "") : "Offline") + (n > 0 && m.last == nil ? " · \(n) \(n == 1 ? "change waits" : "changes wait")" : "")).lineLimit(1); Spacer(); if let v = m.saved.state?.vault.name { Text(v).lineLimit(1) } }
-        }.font(.footnote).foregroundStyle(m.last == nil ? .secondary : .primary).padding(.horizontal, 16).padding(.vertical, 8).background(Color(.systemBackground))
+            if m.open == nil { Button { adding = true } label: { Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 36, height: 28, alignment: .trailing).contentShape(Rectangle()) }.foregroundStyle(Color.primary).accessibilityLabel("New task") }
+        }.sheet(isPresented: $adding) { AddView().foregroundStyle(Color.primary).presentationDetents([.medium, .large]) }.font(.footnote).foregroundStyle(m.last == nil ? .secondary : .primary).padding(.horizontal, 16).padding(.vertical, 8).background(Color(.systemBackground))
     }
-    func label(_ c: Change) -> String { c.gone == true ? "Deleted." : c.done == true ? "Done." : (c.n ?? 0) > 0 ? "Changed." : ["delete": "Deleted.", "approve": "Approved.", "draft": "An agent makes the draft.", "reject": "Rejected.", "change": "An agent changes it.", "file": "Filed.", "finish": "Done.", "add": "Added.", "edit": "Changed.", "measure": "Saved."][c.act] ?? "Saved." }
+    func label(_ c: Change) -> String { c.gone == true ? "Deleted." : c.done == true ? "Done." : (c.n ?? 0) > 0 ? "Changed." : ["delete": "Deleted.", "approve": "Approved.", "draft": "An agent makes the draft.", "reject": "Rejected.", "change": "An agent changes it.", "file": "Filed.", "finish": "Done.", "add": "Added.", "edit": "Changed.", "measure": "Saved.", "run": "The run starts."][c.act] ?? "Saved." }
 }
 
 struct DecideView: View {
@@ -114,7 +116,9 @@ struct NoteView: View {
 struct ListView: View {
     @EnvironmentObject var m: Model
     @State private var text = ""
+    @State private var memo = ""
     @State private var agent = false
+    @FocusState private var inMemo: Bool
     @FocusState private var on: Bool
     @State private var box: CGRect = .zero         // the size of the open task
     @State private var wide: Set<String> = []      // these tasks show their subtasks
@@ -133,7 +137,7 @@ struct ListView: View {
                 if !agents.isEmpty { Section { ForEach(agents) { c in HStack(alignment: .firstTextBaseline, spacing: 12) { Image(systemName: "arrow.up.circle").font(.title3); VStack(alignment: .leading, spacing: 2) { Text(c.title); Text("Starts when your computer has it").font(.footnote).foregroundStyle(.secondary) } }.swipeActions { Button("Delete", role: .destructive) { withAnimation { m.change(c) { $0.gone = true } } } } } } header: { Text("For an agent").font(.title3.bold()).foregroundStyle(Color.primary).textCase(nil) }.listSectionSeparator(.hidden) }
                 if parts.isEmpty, agents.isEmpty { Text("Nothing is open. Write what you need in the field below.").foregroundStyle(.secondary).listRowSeparator(.hidden) }
                 if open != nil { Color.clear.frame(height: 420).modifier(Rest(off: true, tap: close)).listRowSeparator(.hidden) }
-            }.listStyle(.plain).listSectionSpacing(0).environment(\.defaultMinListRowHeight, 36).scrollDismissesKeyboard(.immediately).simultaneousGesture(TapGesture().onEnded { on = false }, including: open == nil ? .all : .subviews)   // it would block the calendar of the open task
+            }.listStyle(.plain).listSectionSpacing(0).environment(\.defaultMinListRowHeight, 36).scrollDismissesKeyboard(.immediately).simultaneousGesture(TapGesture().onEnded { on = false; inMemo = false }, including: open == nil ? .all : .subviews)   // it would block the calendar of the open task
            .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom, spacing: 0) { if open == nil { field } }
             .onChange(of: open) { _, id in if let id { show(s, id, nil) } }
@@ -157,10 +161,10 @@ struct ListView: View {
     }
     func line(_ e: Entry, _ k: Part.Kind) -> some View {
         let x = e.job, late = !x.due.isEmpty && x.due < Day.today, c = x.check ?? []
-        let s = [x.high == true && k != .high ? "High priority" : "", k == .later ? Day.name(x.when) : k == .high && x.eve == true && x.when == Day.today ? "This evening" : k == .high && x.when == Day.today ? "Today" : "", k == .someday ? "" : x.time, x.due.isEmpty ? "" : late ? "Deadline was " + Day.name(x.due) : "Deadline " + Day.name(x.due), x.repeats ? "Repeats" : "", x.memo.isEmpty ? "" : "Note", e.new == nil ? "" : "Not sent yet"].filter { !$0.isEmpty }.joined(separator: " · ")
+        let s = [x.high == true && k != .high ? "High priority" : "", k == .later ? Day.name(x.when) : k == .high && x.eve == true && x.when == Day.today ? "This evening" : k == .high && x.when == Day.today ? "Today" : "", k == .someday ? "" : x.time, x.due.isEmpty ? "" : late ? "Deadline was " + Day.name(x.due) : "Deadline " + Day.name(x.due), x.repeats ? "Repeats" : "", x.memo.isEmpty ? "" : "Note", (m.goals.first { $0.id == x.goal }?.name).map { "Goal: " + $0 } ?? "", e.new == nil ? "" : "Not sent yet"].filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button { withAnimation { m.finish(e) } } label: { Image(systemName: x.repeats ? "repeat.circle" : "circle").font(.title3) }.buttonStyle(.plain).disabled(x.repeats).accessibilityLabel("Done: " + x.title)
-            VStack(alignment: .leading, spacing: 2) { Text(x.title); if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(late ? Color.red : .secondary) } }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { if !on { withAnimation { m.show(e) } } }.accessibilityAddTraits(.isButton)
+            VStack(alignment: .leading, spacing: 2) { Text(x.title); if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(late ? Color.red : .secondary) } }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { if !on, !inMemo { withAnimation { m.show(e) } } }.accessibilityAddTraits(.isButton)
             if !c.isEmpty { Button { withAnimation { if wide.remove(e.id) == nil { wide.insert(e.id) } } } label: { HStack(spacing: 4) { Text("\(c.filter(\.on).count)/\(c.count)").monospacedDigit(); Image(systemName: "chevron.right").rotationEffect(.degrees(wide.contains(e.id) ? 90 : 0)) }.font(.footnote).foregroundStyle(.secondary).padding(.vertical, 6).padding(.leading, 8).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("\(c.filter(\.on).count) of \(c.count) subtasks are done. " + (wide.contains(e.id) ? "Hide them" : "Show them")) }
         }
         .swipeActions(edge: .trailing) { Button("Delete", role: .destructive) { withAnimation { m.delete(e) } } }
@@ -179,11 +183,14 @@ struct ListView: View {
     }
     func plan(_ e: Entry, _ day: String) { withAnimation { m.set(e) { if $0.when != day { $0.when = day; $0.eve = false } } } }
     var field: some View {
-        HStack(spacing: 10) {
-            TextField("Write what you need", text: $text, axis: .vertical).lineLimit(1...4).focused($on)
-            if on { Button { on = false } label: { Image(systemName: "keyboard.chevron.compact.down") }.foregroundStyle(.secondary).accessibilityLabel("Close the keyboard") }
+        HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("Write what you need", text: $text, axis: .vertical).lineLimit(1...4).focused($on)
+                if on || inMemo || !memo.isEmpty { TextField("Notes", text: $memo, axis: .vertical).lineLimit(1...5).font(.subheadline).focused($inMemo) }
+            }.padding(.vertical, 6)
+            Group { if on || inMemo { Button { on = false; inMemo = false } label: { Image(systemName: "keyboard.chevron.compact.down") }.foregroundStyle(.secondary).accessibilityLabel("Close the keyboard") }
             Button(agent ? "Agent" : "Me") { agent.toggle() }.font(.subheadline).foregroundStyle(.secondary).accessibilityLabel("Who does it: " + (agent ? "an agent" : "me"))
-            Button { let t = text.trimmingCharacters(in: .whitespacesAndNewlines); text = ""; on = false; withAnimation { m.write(t, agent: agent) } } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Add")
+            Button { let n = memo.trimmingCharacters(in: .whitespacesAndNewlines), t = text.trimmingCharacters(in: .whitespacesAndNewlines) + (n.isEmpty ? "" : "\n" + n); text = ""; memo = ""; on = false; inMemo = false; withAnimation { m.write(t, agent: agent) } } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Add") }.frame(minHeight: 34)
         }.padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24)).padding(12).background(Color(.systemBackground))
     }
 }
@@ -253,6 +260,7 @@ struct TaskCard: View {
                 }; Divider() }
                 if d.rows.count < 50 { HStack(spacing: 10) { Image(systemName: "plus").foregroundStyle(.tertiary).frame(width: 24, alignment: .leading); LineField(hint: "Add a subtask", focus: adding, text: $box.d.more) { d.add() } }.frame(minHeight: 36) }
             }.font(.subheadline).padding(.leading, 34) }
+            if x.goal != nil, let g = m.goals.first(where: { $0.id == d.goal }) { GoalMenu(goal: $box.d.goal) { Label(g.name, systemImage: "scope").lineLimit(1) }.font(.subheadline).foregroundStyle(.primary).padding(.leading, 34) }
             if pick == .day { date($box.d.when) } else if pick == .due { date($box.d.due) }
             HStack(spacing: 2) {
                 if !d.when.isEmpty { days { Label(d.when == "someday" ? "Someday" : x.eve == true && d.when == x.when ? "This evening" : Day.name(d.when) + (d.when == x.when && !x.time.isEmpty ? " " + x.time : ""), systemImage: d.when == "someday" ? "archivebox" : d.when == Day.today ? "star.fill" : "calendar") } }
@@ -263,6 +271,7 @@ struct TaskCard: View {
                     if d.rows.isEmpty { Button { adding += 1 } label: { sign("checklist") }.accessibilityLabel("Add subtasks") }
                     Button { d.high.toggle() } label: { sign(d.high ? "exclamationmark.circle.fill" : "exclamationmark.circle") }.foregroundStyle(d.high ? .primary : .secondary).accessibilityLabel("High priority").accessibilityAddTraits(d.high ? .isSelected : [])
                 }
+                if x.goal != nil, !m.goals.isEmpty, d.goal.isEmpty { GoalMenu(goal: $box.d.goal) { sign("scope") }.accessibilityLabel("Goal") }
                 if d.due.isEmpty { Button { withAnimation { d.due = Day.today; pick = .due } } label: { sign("flag") }.accessibilityLabel("Deadline") }
                 Button { let e = d.e; withAnimation { m.drop(); m.delete(e) } } label: { sign("trash") }.accessibilityLabel("Delete the task")
             }.buttonStyle(.plain).labelStyle(Tight()).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 26)
@@ -287,13 +296,54 @@ struct TaskCard: View {
     func date(_ s: Binding<String>) -> some View { DatePicker("Day", selection: Binding(get: { Day.date(s.wrappedValue) ?? Date() }, set: { s.wrappedValue = Day.text($0); withAnimation { pick = nil } }), displayedComponents: .date).datePickerStyle(.graphical).labelsHidden().tint(.primary) }
 }
 
+/// Links a task to a key result.
+struct GoalMenu<L: View>: View {
+    @EnvironmentObject var m: Model
+    @Binding var goal: String
+    @ViewBuilder let label: () -> L
+    var body: some View { Menu { Picker("Goal", selection: $goal) { Text("No goal").tag(""); ForEach(m.goals) { Text($0.name).tag($0.id) } } } label: { label() } }
+}
+
+/// A new task from each page, with its note, day, deadline and goal from the start.
+struct AddView: View {
+    @EnvironmentObject var m: Model
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var memo = ""
+    @State private var agent = false
+    @State private var when = ""
+    @State private var due = ""
+    @State private var goal = ""
+    @FocusState private var on: Bool
+    var ready: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            TextField("New task", text: $title, axis: .vertical).font(.title3.bold()).lineLimit(1...3).focused($on)
+            TextField("Notes", text: $memo, axis: .vertical).lineLimit(2...8)
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
+                if !agent {
+                    Menu { Button("Today") { when = Day.today }; Button("Tomorrow") { when = Day.text(Date().addingTimeInterval(86400)) }; Button("In 1 week") { when = Day.text(Date().addingTimeInterval(7 * 86400)) }; Button("Someday") { when = "someday" }; if !when.isEmpty { Button("No day") { when = "" } } } label: { chip(when.isEmpty ? "Day" : when == "someday" ? "Someday" : Day.name(when), "calendar", !when.isEmpty) }
+                }
+                Menu { Button("Today") { due = Day.today }; Button("Tomorrow") { due = Day.text(Date().addingTimeInterval(86400)) }; Button("In 1 week") { due = Day.text(Date().addingTimeInterval(7 * 86400)) }; if !due.isEmpty { Button("No deadline") { due = "" } } } label: { chip(due.isEmpty ? "Deadline" : Day.name(due), "flag", !due.isEmpty) }
+                if !m.goals.isEmpty { GoalMenu(goal: $goal) { chip(m.goals.first { $0.id == goal }?.name ?? "Goal", "scope", !goal.isEmpty) } }
+            } }
+            Spacer(minLength: 0)
+            Picker("Who does it?", selection: $agent) { Text("I do it").tag(false); Text("An agent does it").tag(true) }.pickerStyle(.segmented)
+            HStack { Button("Cancel") { dismiss() }.buttonStyle(Quiet()); Button("Add") { let n = memo.trimmingCharacters(in: .whitespacesAndNewlines), t = title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines); dismiss(); withAnimation { m.write(t + (n.isEmpty ? "" : "\n" + n), agent: agent, goal: goal.isEmpty ? nil : goal, when: agent || when.isEmpty ? nil : when, due: due.isEmpty ? nil : due) } }.buttonStyle(Main()).disabled(!ready) }
+        }.padding(22).onAppear { on = true }.interactiveDismissDisabled(ready || !memo.isEmpty)
+    }
+    func chip(_ t: String, _ s: String, _ set: Bool) -> some View { Label(t, systemImage: s).font(.subheadline).lineLimit(1).frame(maxWidth: 220).fixedSize().padding(.horizontal, 12).padding(.vertical, 8).background(Color(.tertiarySystemFill), in: Capsule()).foregroundStyle(set ? .primary : .secondary) }
+}
+
 /// The main numbers of each part. A press shows where a number comes from.
 struct NumbersView: View {
     @EnvironmentObject var m: Model
     @State private var open: String?
     var body: some View {
-        let all = m.saved.state?.numbers ?? []
-        List {
+        let all = m.saved.state?.numbers ?? [], clients = m.saved.state?.clients ?? [], deals = m.saved.state?.deals ?? []
+        NavigationStack { List {
+            if !clients.isEmpty { NavigationLink { ClientsView() } label: { HStack { Text("Clients").fontWeight(.semibold); Spacer(); Text("\(clients.filter { $0.state != "ended" }.count)").foregroundStyle(.secondary) } } }
+            if !deals.isEmpty { NavigationLink { DealsView() } label: { HStack { Text("Deals").fontWeight(.semibold); Spacer(); Text("\(deals.count)").foregroundStyle(.secondary) } } }
             ForEach(all) { g in Section(g.title) { ForEach(g.rows, id: \.self) { r in
                 let id = g.id + "|" + r.k
                 Button { withAnimation { open = open == id ? nil : id } } label: { VStack(alignment: .leading, spacing: 4) {
@@ -302,7 +352,7 @@ struct NumbersView: View {
                 }.contentShape(Rectangle()) }.buttonStyle(.plain)
             } } }
             if all.isEmpty { Text("The numbers come with the next contact to your computer.").foregroundStyle(.secondary) }
-        }.listStyle(.plain)
+        }.listStyle(.plain).toolbar(.hidden, for: .navigationBar) }
     }
 }
 
@@ -312,10 +362,28 @@ struct PhoneView: View {
     @State private var pick = false
     var body: some View {
         List {
-            Section { LabeledContent("Computer", value: m.near ? "Connected" : "Away"); if let d = m.saved.synced { LabeledContent("Last copy") { Text(d, format: .dateTime.day().month().hour().minute()) } }; LabeledContent("Waiting changes", value: "\(m.saved.queue.count)") } footer: { Text("Without a connection you can still decide, write tasks and change them. The phone keeps your changes and sends them later. Agents, tools and settings stay on the computer.") }
+            if let runs = m.saved.state?.runs, !runs.isEmpty { Section { ForEach(runs) { r in RunRow(r: r) } } header: { Text("Runs") } footer: { Text("The run works on your computer. If your computer is away for more than an hour, it does not start.") } }
+            Section {
+                Toggle("Open tasks each day", isOn: Binding(get: { m.daily >= 0 }, set: { m.daily = $0 ? 480 : -1 })).tint(.gray)
+                if m.daily >= 0 { DatePicker("Time", selection: Binding(get: { Calendar.current.date(bySettingHour: m.daily / 60, minute: m.daily % 60, second: 0, of: Date()) ?? Date() }, set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); m.daily = (c.hour ?? 8) * 60 + (c.minute ?? 0) }), displayedComponents: .hourAndMinute) }
+                if m.blocked { Button("iOS blocks the notifications. Open the settings") { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) } } }
+            } header: { Text("Notifications") } footer: { Text("One notification with the tasks for the day. A task with a time also has its own one. The titles show on the lock screen, except for private tasks.") }
+            Section { LabeledContent("Computer", value: m.near ? "Connected" : "Away"); if let d = m.saved.synced { LabeledContent("Last copy") { Text(d, format: .dateTime.day().month().hour().minute()) } }; LabeledContent("Waiting changes", value: "\(m.saved.queue.count)") } footer: { Text("Without a connection you can still decide, write tasks and change them. The phone keeps your changes and sends them later. Tools and settings stay on the computer.") }
             Section { Toggle("Sync over iCloud", isOn: Binding(get: { m.cloud }, set: { v in if v { pick = true } else { Task { await m.cloudOff() } } })).tint(.gray) } footer: { Text(m.cloud && m.root == nil ? "The phone cannot open iCloud Drive. Turn this off and on again, and choose the folder." : m.strange ? "Your computer does not use the folder \"\(m.folder)\" yet. Check that Foki on your computer is up to date, and that the folder is in its iCloud Drive." : m.cloud ? "Your phone and your computer leave encrypted files in \"\(m.folder)\". Only these two can read them. It starts after the next contact in the same Wi-Fi." : "For the time when you are not in the same Wi-Fi. Turn it on, choose your vault or \"iCloud Drive\", and press \"Open\".") }
             Section { Button("Disconnect this phone", role: .destructive) { sure = true } } footer: { Text("This deletes the copy on the phone\(m.saved.queue.isEmpty ? "" : " and the changes that wait"). Remove the phone also in Foki on your computer: Settings, General.") }
         }.fileImporter(isPresented: $pick, allowedContentTypes: [.folder]) { r in if case .success(let u) = r { Task { await m.choose(u) } } }.confirmationDialog("Disconnect this phone?", isPresented: $sure, titleVisibility: .visible) { Button("Disconnect", role: .destructive) { m.forget() } }
+    }
+}
+
+struct RunRow: View {
+    @EnvironmentObject var m: Model
+    let r: Run
+    var body: some View {
+        let on = r.state == "running", waits = m.waits(r)
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) { Text(r.name); Text(on ? "Works now" : waits ? "Starts when your computer has it" : r.state == "failed" ? "The last run did not finish" : (Saved.time(r.last).map { "Last run " + $0.formatted(.dateTime.day().month().hour().minute()) } ?? "No run yet")).font(.footnote).foregroundStyle(r.state == "failed" && !on && !waits ? Color.red : .secondary) }
+            Spacer(); if on { ProgressView() } else { Button("Start") { withAnimation { m.run(r) } }.buttonStyle(.bordered).buttonBorderShape(.capsule).disabled(waits).accessibilityLabel("Start " + r.name) }
+        }
     }
 }
 

@@ -27,8 +27,8 @@ import UIKit
     var cards: [Card] { saved.cards }
     var tasks: [Job] { saved.tasks }
 
-    func start() { timer?.cancel(); timer = Task { [weak self] in self?.openCloud(); while !Task.isCancelled { await self?.sync(); try? await Task.sleep(for: .seconds(4)) } } }
-    func stop() { timer?.cancel(); timer = nil; near = false }
+    func start() { planned = nil; if computer != nil { remind() }; timer?.cancel(); timer = Task { [weak self] in self?.openCloud(); while !Task.isCancelled { await self?.sync(); try? await Task.sleep(for: .seconds(4)) } } }
+    func stop() { timer?.cancel(); timer = nil; near = false; if computer != nil { remind() } }
     /// The person leaves the app: send what waits, also a change that still shows "Undo".
     func leave() {
         close(); stop(); last = nil; guard !saved.queue.isEmpty else { return }; let a = UIApplication.shared; var id = UIBackgroundTaskIdentifier.invalid
@@ -75,7 +75,7 @@ import UIKit
             door?.end(); door = d; computer = mine; saved = Saved(state: w.state, queue: [], synced: Date()); write(); near = true; message = ""
         } catch DoorError.refused(let t) { d.end(); message = t } catch { d.end(); message = "The phone does not reach your computer. Use the same Wi-Fi, allow \"Local Network\" for Foki in the settings of the phone, and make a new code." }
     }
-    func forget() { box?.clear(); noCloud(); door?.end(); door = nil; Keychain.clear(); Disk.clear(); computer = nil; saved = Saved(); last = nil; near = false; UNUserNotificationCenter.current().removeAllPendingNotificationRequests() }
+    func forget() { box?.clear(); noCloud(); door?.end(); door = nil; Keychain.clear(); Disk.clear(); computer = nil; saved = Saved(); last = nil; near = false; planned = nil; UNUserNotificationCenter.current().removeAllPendingNotificationRequests(); UNUserNotificationCenter.current().setBadgeCount(0) }
 
     func sync() async {
         guard let c = computer, !busy else { return }; if last != nil, Date() >= wait { last = nil }
@@ -98,7 +98,7 @@ import UIKit
     /// A new task that still waits on the phone
     func change(_ c: Change, _ f: (inout Change) -> Void) { before = saved.queue.first { $0.id == c.id }; saved.change(c.id, f); last = saved.queue.first { $0.id == c.id }; wait = Date().addingTimeInterval(Self.undo); write() }
     /// One way to change a line of the list, on the computer or still on the phone
-    func set(_ e: Entry, _ f: (inout Job) -> Void) { var j = e.job; f(&j); guard j != e.job else { return }; if let c = e.new { change(c) { if j.title != e.job.title || j.memo != e.job.memo { $0.text = j.title + (j.memo.isEmpty ? "" : "\n" + j.memo); $0.title = String(j.title.prefix(60)) }; $0.when = j.when; $0.due = j.due; $0.high = j.high; $0.check = j.check } } else { edit(j) } }
+    func set(_ e: Entry, _ f: (inout Job) -> Void) { var j = e.job; f(&j); guard j != e.job else { return }; if let c = e.new { change(c) { if j.title != e.job.title || j.memo != e.job.memo { $0.text = j.title + (j.memo.isEmpty ? "" : "\n" + j.memo); $0.title = String(j.title.prefix(60)) }; $0.when = j.when; $0.due = j.due; $0.high = j.high; $0.check = j.check; $0.goal = j.goal } } else { edit(j) } }
     func show(_ e: Entry) { close(); draft = Sheet(Draft(e)); open = e.id }
     func drop() { draft = nil; open = nil }
     /// Closes the open task and keeps its changes.
@@ -111,19 +111,33 @@ import UIKit
     var rich: Bool { (saved.state?.tasks ?? []).allSatisfy { $0.check != nil } }
     func measure(_ k: KeyResult, _ text: String) { saved.queue.removeAll { $0.act == "measure" && $0.item == k.id }; add(Change(vault: saved.state?.vault.id ?? "", act: "measure", item: k.id, title: k.name, text: text, when: Day.today)) }
     func finish(_ x: Job) { add(Change(vault: saved.state?.vault.id ?? "", act: "finish", item: x.id, title: x.title, at: x.at, rev: x.rev)) }
-    func write(_ text: String, agent: Bool, goal: String? = nil) { add(Change(vault: saved.state?.vault.id ?? "", act: "add", title: String(text.prefix(60)), text: text, who: agent ? "agent" : "me", goal: goal)) }
+    func write(_ text: String, agent: Bool, goal: String? = nil, when: String? = nil, due: String? = nil) { add(Change(vault: saved.state?.vault.id ?? "", act: "add", title: String((text.split(separator: "\n").first ?? "").prefix(60)), text: text, who: agent ? "agent" : "me", when: when, due: due, goal: goal)) }
+    /// Starts a run on the computer. "at" lets the computer refuse a press that is older than an hour.
+    func run(_ r: Run) { add(Change(vault: saved.state?.vault.id ?? "", act: "run", item: r.id, title: r.name, at: Date().ISO8601Format())) }
+    func waits(_ r: Run) -> Bool { saved.mine.contains { $0.act == "run" && $0.item == r.id } }
+    /// An old Foki on the computer does not take the goal of a task.
+    var goals: [KeyResult] { saved.state?.runs == nil ? [] : (saved.state?.goals ?? []).flatMap(\.results) }
     private func add(_ c: Change) { before = nil; saved.queue.append(c); last = c; wait = Date().addingTimeInterval(Self.undo); write() }
     func undo() { guard let c = last else { return }; if let b = before, b.id == c.id { saved.change(b.id) { let n = $0.n; $0 = b; $0.n = n } } else { saved.queue.removeAll { $0.id == c.id }; if let b = before { saved.queue.append(b) } }; last = nil; before = nil; write() }
     private func write() { do { try Disk.save(saved) } catch { message = "The phone could not save this. Check its free storage." } }
 
-    /// One notification for each task with a day and a time. A private task does not show its title.
+    /// The time of the notification for the open tasks, in minutes of the day. -1 is off.
+    @Published var daily = UserDefaults.standard.object(forKey: "daily") as? Int ?? 480 { didSet { UserDefaults.standard.set(daily, forKey: "daily"); remind() } }
+    /// One notification for each task with a day and a time, and one each day for all open tasks. It comes from the copy on the phone, so it needs no connection. A private task does not show its title.
+    @Published var blocked = false
+    private var planned: [String]?
     private func remind() {
-        let n = UNUserNotificationCenter.current(), list = tasks.filter { !$0.time.isEmpty && $0.day.count == 10 }
-        n.removeAllPendingNotificationRequests(); guard !list.isEmpty else { return }
-        n.requestAuthorization(options: [.alert, .sound]) { ok, _ in
+        let n = UNUserNotificationCenter.current(), list = tasks.filter { !$0.time.isEmpty && $0.day.count == 10 }, at = daily, cal = Calendar.current
+        let days: [(Date, String, Int)] = at < 0 ? [] : (0..<7).compactMap { i in guard let d = cal.date(byAdding: .day, value: i, to: cal.startOfDay(for: Date())), let t = cal.date(bySettingHour: at / 60, minute: at % 60, second: 0, of: d), t > Date(), let s = saved.digest(Day.text(d)) else { return nil }; return (t, s.text, s.count) }
+        let plan = days.map { "\($0.0) \($0.1)" } + list.map { "\($0.id) \($0.day) \($0.time) \($0.title) \($0.memo) \($0.private)" } + ["\(saved.digest(Day.today)?.count ?? 0) \(at)"]; guard plan != planned else { return }; planned = plan
+        n.removeAllPendingNotificationRequests(); n.setBadgeCount(at < 0 ? 0 : saved.digest(Day.today)?.count ?? 0); guard !list.isEmpty || !days.isEmpty else { return }
+        n.requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in
+            Task { @MainActor in self.blocked = !ok }
             guard ok else { return }; let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"
-            for x in list.prefix(60) { guard let d = f.date(from: x.day + " " + x.time), d > Date() else { continue }
-                let c = UNMutableNotificationContent(); c.title = "Foki"; c.body = x.private ? "A private task is due." : x.title; c.sound = .default
+            for (t, text, count) in days { let c = UNMutableNotificationContent(); c.title = "Your open tasks"; c.body = text; c.sound = .default; c.badge = count as NSNumber
+                n.add(UNNotificationRequest(identifier: "day-" + Day.text(t), content: c, trigger: UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: t), repeats: false))) }
+            for x in list.prefix(50) { guard let d = f.date(from: x.day + " " + x.time), d > Date() else { continue }
+                let c = UNMutableNotificationContent(); c.title = x.private ? "A private task is due" : x.title; c.body = x.private ? "" : String(x.memo.prefix(150)); c.sound = .default
                 n.add(UNNotificationRequest(identifier: x.id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: d), repeats: false))) }
         }
     }

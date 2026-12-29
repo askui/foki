@@ -52,7 +52,7 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `goalProposed` | The id of the key result in `meta/direction` that this work moves, or `none`. Set it on each new card. If a task has no `goal` and no `goalProposed`, set it when you start the work. If you are not sure, use `none` |
 | `goal` | The key result that {owner} chose. Never change it |
 | `taken` | `true`: {owner} does this work. Do not work on it, do not change it, and make no second card for it |
-| `when`, `eve`, `time`, `rep`, `check`, `memo`, `tags`, `proj` | Only on tasks of {owner}: the day (`YYYY-MM-DD` or `someday`), this evening, the time of the reminder, the repeat, the subtasks, the notes of {owner}, tags and the project. `due` is the deadline. Read them, for example `memo` and `check`, if you do the task. Never change them |
+| `when`, `eve`, `time`, `rep`, `check`, `memo`, `tags`, `proj` | Only on tasks of {owner}: the day (`YYYY-MM-DD` or `someday`), this evening, the time of the reminder, the repeat, the subtasks, the notes of {owner}, tags and the project. `due` is the deadline. Read them, for example `memo` and `check`, if you do the task. Never change them. If a task of {owner} has a `goal`, {owner} chose it: keep it |
 | `base`, `wait` | The app writes them for a task of a key result: the value at the start, and the days until {owner} checks the effect. Never change them |
 | `note` | What {owner} wrote |
 | `repo` | Only for a change of files in a repository: `owner/name` from this list: {repos}. See "Changes in a repository" |

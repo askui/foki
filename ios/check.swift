@@ -57,6 +57,19 @@ s.queue = [Change(vault: v, act: "add", title: "Gone", text: "Gone", who: "me", 
 let (q2, _): (Answer, String) = try await door.post("/sync", Ask(changes: g0), to: c); let had = q2.state.tasks.first { $0.title == "Gone" }?.check?.count == 1; _ = s.take(q2); let del = s.queue.map(\.act) == ["delete"], (q3, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c)
 ok("a new task that is deleted on its way is gone on the computer too", had && del && s.take(q3).isEmpty && !s.tasks.contains { $0.title == "Gone" }); s.queue = [Change(vault: "other", act: "add", title: "Other", text: "Other", who: "me")]
 
+// goals of tasks, the daily notification, runs
+do {
+    let g0 = s.queue; s.queue.removeAll(); let gt = s.tasks.first { $0.id == "T-1" }!; ok("a task has no goal at the start", gt.goal == ""); var gj = gt; gj.goal = "k1"; _ = s.edit(gj, text: gj.title, when: gj.when, due: gj.due); ok("offline, the task shows its goal", s.tasks.first { $0.id == "T-1" }?.goal == "k1")
+    let (r1, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("the goal of a task arrives", s.take(r1).isEmpty && s.state?.tasks.first { $0.id == "T-1" }?.goal == "k1")
+    var gd = Draft(s.parts().flatMap(\.list).first { $0.id == "T-1" }!); gd.goal = ""; _ = s.edit(gd.job, text: gd.job.title, when: gd.job.when, due: gd.job.due); let (r2, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("the goal goes away again", s.take(r2).isEmpty && s.state?.tasks.first { $0.id == "T-1" }?.goal == "")
+    s.queue = [Change(vault: v, act: "add", title: "Goaled", text: "Goaled", who: "me", goal: "k1")]; let a0 = s.queue; s.change(a0[0].id) { $0.text = "Goaled\nNote" }; let (r3, _): (Answer, String) = try await door.post("/sync", Ask(changes: a0), to: c); _ = s.take(r3); ok("a late change keeps the goal", s.queue.first?.goal == "k1"); let (r4, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); ok("and it arrives with it", s.take(r4).isEmpty && s.tasks.first { $0.title == "Goaled" }.map { $0.goal == "k1" && $0.memo == "Note" } == true)
+    let del = s.tasks.first { $0.title == "Goaled" }!; let (r5, _): (Answer, String) = try await door.post("/sync", Ask(changes: [Change(vault: v, act: "delete", item: del.id, at: del.at, rev: del.rev)]), to: c); _ = s.take(r5)
+    var q = p; q.queue = []; q.state!.tasks = [j("a", ""), j("b", day), j("g", "", "2027-01-08"), j("h", "2027-01-12", high: true), j("i", "someday")]; q.state!.tasks[1].private = true
+    ok("the notification counts the tasks of the day and hides a private title", q.digest(day)?.text == "2 tasks: g, 1 more. 1 past the deadline." && q.digest(day)?.count == 2 && q.digest("2027-01-12")?.count == 3 && q.digest("2027-01-07") == nil)
+    ok("the phone sees the runs", s.state?.runs?.contains { $0.id == "run-daily" } == true && s.state?.clients != nil && s.state?.deals != nil)
+    let old = Change(vault: v, act: "run", item: "run-daily", at: "2026-01-01T00:00:00Z"); let (r6, _): (Answer, String) = try await door.post("/sync", Ask(changes: [old]), to: c); ok("a run that waited too long does not start", r6.results.first?.ok == false); s.queue = g0
+}
+
 // the open task
 s.queue.removeAll(); let oe = s.parts().flatMap(\.list).first { $0.id == "T-1" }!; var d1 = Draft(oe); ok("an open task without a change stays the same", d1.job == oe.job)
 d1.title = "  "; d1.memo = "One\nTwo\n"; d1.more = "Three"; ok("an empty title keeps the old one, and a line without Return counts", d1.job.title == oe.job.title && d1.job.memo == "One\nTwo" && d1.job.check?.map(\.t) == ["One", "Two", "Three"])
