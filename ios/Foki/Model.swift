@@ -11,6 +11,7 @@ import UIKit
     @Published private(set) var near = false
     @Published private(set) var busy = false
     @Published private(set) var last: Change?      // "Undo" shows for this one
+    private var moved: (now: Change, was: Change?)? // the new order that belongs to "last"
     private var before: Change?                    // the change that "last" replaced: "Undo" brings it back
     @Published var message = ""
     @Published private(set) var open: String?      // the id of the open task of the list
@@ -78,10 +79,10 @@ import UIKit
     func forget() { box?.clear(); noCloud(); door?.end(); door = nil; Keychain.clear(); Disk.clear(); computer = nil; saved = Saved(); last = nil; near = false; planned = nil; UNUserNotificationCenter.current().removeAllPendingNotificationRequests(); UNUserNotificationCenter.current().setBadgeCount(0) }
 
     func sync() async {
-        guard let c = computer, !busy else { return }; if last != nil, Date() >= wait { last = nil }
+        guard let c = computer, !busy else { return }; if last != nil, Date() >= wait { last = nil; moved = nil }
         struct Ask: Encodable { var changes: [Change]; var cloud: String? }
         // A new task that is open on the phone waits, because it gets another id on the computer.
-        busy = true; defer { busy = false }; let stay = [last?.id, draft?.d.e.new?.id], out = saved.queue.filter { !stay.contains($0.id) }; await post(out); let folder = cloud ? place?.name : ""
+        busy = true; defer { busy = false }; let stay = [last?.id, moved?.now.id, draft?.d.e.new?.id], out = saved.queue.filter { !stay.contains($0.id) }; await post(out); let folder = cloud ? place?.name : ""
         let d = door ?? Door(fingerprint: c.fingerprint); door = d
         do {
             let (a, host): (Answer, String) = try await d.post("/sync", Ask(changes: out, cloud: folder), to: c)
@@ -94,11 +95,19 @@ import UIKit
 
     func decide(_ x: Card, _ act: String, note: String = "") { add(Change(vault: saved.state?.vault.id ?? "", act: act, item: x.id, title: x.title, note: note, at: x.at, rev: x.rev)) }
     /// "x" is the task with its new text, day, deadline, priority and subtasks.
-    func edit(_ x: Job) { before = saved.queue.last { $0.act == "edit" && $0.item == x.id }; last = saved.edit(x, text: x.title, when: x.when, due: x.due); wait = Date().addingTimeInterval(Self.undo); write() }
+    func edit(_ x: Job) { moved = nil; before = saved.queue.last { $0.act == "edit" && $0.item == x.id }; last = saved.edit(x, text: x.title, when: x.when, due: x.due); wait = Date().addingTimeInterval(Self.undo); write() }
     /// A new task that still waits on the phone
-    func change(_ c: Change, _ f: (inout Change) -> Void) { before = saved.queue.first { $0.id == c.id }; saved.change(c.id, f); last = saved.queue.first { $0.id == c.id }; wait = Date().addingTimeInterval(Self.undo); write() }
+    func change(_ c: Change, _ f: (inout Change) -> Void) { moved = nil; before = saved.queue.first { $0.id == c.id }; saved.change(c.id, f); last = saved.queue.first { $0.id == c.id }; wait = Date().addingTimeInterval(Self.undo); write() }
     /// One way to change a line of the list, on the computer or still on the phone
-    func set(_ e: Entry, _ f: (inout Job) -> Void) { var j = e.job; f(&j); guard j != e.job else { return }; if let c = e.new { change(c) { if j.title != e.job.title || j.memo != e.job.memo { $0.text = j.title + (j.memo.isEmpty ? "" : "\n" + j.memo); $0.title = String(j.title.prefix(60)) }; $0.when = j.when; $0.due = j.due; $0.high = j.high; $0.check = j.check; $0.goal = j.goal } } else { edit(j) } }
+    func set(_ e: Entry, _ f: (inout Job) -> Void) { var j = e.job; f(&j); guard j != e.job else { return }; if let c = e.new { change(c) { if j.title != e.job.title || j.memo != e.job.memo { $0.text = j.title + (j.memo.isEmpty ? "" : "\n" + j.memo); $0.title = String(j.title.prefix(60)) }; $0.when = j.when; $0.due = j.due; $0.high = j.high; $0.check = j.check; $0.goal = j.goal; $0.eve = j.eve } } else { edit(j) } }
+    /// An old Foki on the computer has no order for the phone.
+    var sorts: Bool { saved.state?.order != nil }
+    /// The person dragged a task to another place, maybe into another part or to another day.
+    func drop(_ l: [Line], _ from: Int, _ to: Int) {
+        guard let d = Line.drop(l, from, to) else { return }; var j = d.entry.job
+        guard j.move(to: d.part, day: d.day) else { message = "The deadline is today or over. Change the deadline first."; return }
+        if j != d.entry.job { set(d.entry) { $0 = j }; moved = saved.sort(d.ids) } else { _ = saved.sort(d.ids) }; write()
+    }
     func show(_ e: Entry) { close(); draft = Sheet(Draft(e)); open = e.id }
     func drop() { draft = nil; open = nil }
     /// Closes the open task and keeps its changes.
@@ -117,8 +126,8 @@ import UIKit
     func waits(_ r: Run) -> Bool { saved.mine.contains { $0.act == "run" && $0.item == r.id } }
     /// An old Foki on the computer does not take the goal of a task.
     var goals: [KeyResult] { saved.state?.runs == nil ? [] : (saved.state?.goals ?? []).flatMap(\.results) }
-    private func add(_ c: Change) { before = nil; saved.queue.append(c); last = c; wait = Date().addingTimeInterval(Self.undo); write() }
-    func undo() { guard let c = last else { return }; if let b = before, b.id == c.id { saved.change(b.id) { let n = $0.n; $0 = b; $0.n = n } } else { saved.queue.removeAll { $0.id == c.id }; if let b = before { saved.queue.append(b) } }; last = nil; before = nil; write() }
+    private func add(_ c: Change) { before = nil; moved = nil; saved.queue.append(c); last = c; wait = Date().addingTimeInterval(Self.undo); write() }
+    func undo() { guard let c = last else { return }; if let o = moved { saved.queue.removeAll { $0.id == o.now.id }; if let w = o.was { saved.queue.append(w) } }; moved = nil; if let b = before, b.id == c.id { saved.change(b.id) { let n = $0.n; $0 = b; $0.n = n } } else { saved.queue.removeAll { $0.id == c.id }; if let b = before { saved.queue.append(b) } }; last = nil; before = nil; write() }
     private func write() { do { try Disk.save(saved) } catch { message = "The phone could not save this. Check its free storage." } }
 
     /// The time of the notification for the open tasks, in minutes of the day. -1 is off.

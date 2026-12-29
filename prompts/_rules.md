@@ -48,7 +48,7 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `draft` | The full text that goes out. {owner} can change it |
 | `needsNote` | A question that {owner} must answer before the approval, or `""` |
 | `due` | `YYYY-MM-DD` or `""` |
-| `rank` | 1 is urgent, 3 is not urgent. On a task of {owner} it is their own choice ("High priority"): never change it |
+| `rank` | 1 is urgent, 3 is not urgent. On a task of {owner} it is their own choice ("High priority"): never change it. `meta/taskorder` has the order that they made by hand: never change it |
 | `goalProposed` | The id of the key result in `meta/direction` that this work moves, or `none`. Set it on each new card. If a task has no `goal` and no `goalProposed`, set it when you start the work. If you are not sure, use `none` |
 | `goal` | The key result that {owner} chose. Never change it |
 | `taken` | `true`: {owner} does this work. Do not work on it, do not change it, and make no second card for it |

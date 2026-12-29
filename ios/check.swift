@@ -66,7 +66,7 @@ do {
     let del = s.tasks.first { $0.title == "Goaled" }!; let (r5, _): (Answer, String) = try await door.post("/sync", Ask(changes: [Change(vault: v, act: "delete", item: del.id, at: del.at, rev: del.rev)]), to: c); _ = s.take(r5)
     var q = p; q.queue = []; q.state!.tasks = [j("a", ""), j("b", day), j("g", "", "2027-01-08"), j("h", "2027-01-12", high: true), j("i", "someday")]; q.state!.tasks[1].private = true
     ok("the notification counts the tasks of the day and hides a private title", q.digest(day)?.text == "2 tasks: g, 1 more. 1 past the deadline." && q.digest(day)?.count == 2 && q.digest("2027-01-12")?.count == 3 && q.digest("2027-01-07") == nil)
-    ok("the phone sees the runs", s.state?.runs?.contains { $0.id == "run-daily" } == true && s.state?.clients != nil && s.state?.deals != nil)
+    ok("the phone sees the runs", s.state?.runs?.contains { $0.id == "run-daily" } == true && s.state?.clients != nil); ok("the phone sees the open deals of the CRM, sorted by stage", s.state?.deals?.map(\.name) == ["Deal A", "Deal B"])
     let old = Change(vault: v, act: "run", item: "run-daily", at: "2026-01-01T00:00:00Z"); let (r6, _): (Answer, String) = try await door.post("/sync", Ask(changes: [old]), to: c); ok("a run that waited too long does not start", r6.results.first?.ok == false); s.queue = g0
 }
 
@@ -79,6 +79,23 @@ s.queue = [Change(vault: v, act: "add", title: "Noted", text: "Noted\nFirst", wh
 let (n2, _): (Answer, String) = try await door.post("/sync", Ask(changes: m0), to: c); _ = s.take(n2); let (n3, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c)
 ok("a note that changes on its way is right on the computer", s.take(n3).isEmpty && s.state?.tasks.first { $0.title == "Noted" }?.memo == "Second")
 let back = s.tasks.first { $0.id == "T-1" }!; _ = s.edit(back, text: "Fourth", when: "", due: ""); let (n4, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue), to: c); _ = s.take(n4); s.queue = [Change(vault: "other", act: "add", title: "Other", text: "Other", who: "me")]
+
+// the order that the person makes by hand, on a copy of the state
+do {
+    var o = s; o.queue = []; let t = Day.today; func job(_ id: String, _ w: String, due: String = "", high: Bool = false) -> Job { Job(id: id, title: id, memo: "", when: w, time: "", due: due, repeats: false, private: false, at: id, rev: 1, eve: false, high: high, check: [], goal: "") }
+    o.state!.tasks = [job("T-1", t), job("T-2", t), job("T-3", t), job("T-4", "someday"), job("T-5", "2999-01-01"), job("T-6", "2999-01-02"), job("T-7", t, due: t)]; o.state!.order = []
+    func ids(_ k: Part.Kind) -> [String] { o.parts().first { $0.id == k }?.list.map(\.id) ?? [] }; func at(_ id: String) -> Int { Line.all(o.parts(), someday: true).firstIndex { $0.id == id }! }
+    ok("without an order, the old rule counts", ids(.today) == ["T-7", "T-1", "T-2", "T-3"])
+    let a = Line.drop(Line.all(o.parts(), someday: true), at("T-3"), at("T-1"))!; _ = o.sort(a.ids); ok("a task moves up in its part", a.part == .today && ids(.today) == ["T-7", "T-3", "T-1", "T-2"])
+    let b = Line.drop(Line.all(o.parts(), someday: true), at("T-4"), at("T-1"))!; var j = b.entry.job; ok("a task from Someday goes to Today", b.part == .today && b.ids == ["T-7", "T-3", "T-4", "T-1", "T-2"] && j.move(to: b.part) && j.when == t)
+    _ = o.edit(j, text: j.title, when: j.when, due: j.due); _ = o.sort(b.ids); ok("it stays in its place", ids(.today) == b.ids && o.queue.filter { $0.act == "order" }.count == 1)
+    let c = Line.drop(Line.all(o.parts(), someday: true), at("T-1"), at("T-6") + 1)!; ok("a task between days takes the day above it", c.part == .later && c.day == "2999-01-02")
+    var d = job("T-7", t, due: t); ok("a deadline of today stays in Today", !d.move(to: .someday) && d.when == t); var h = job("T-8", "", high: true); ok("a task leaves High priority", h.move(to: .evening) && h.high == false && h.part(t) == .evening)
+}
+let two = s.tasks.filter { $0.part(Day.today) == .any }.prefix(2).map(\.id); if two.count == 2 {
+    var e = s.tasks.first { $0.id == two[1] }!; _ = e.move(to: .evening); _ = s.edit(e, text: e.title, when: e.when, due: e.due); _ = s.sort([two[1], two[0], "T-999"]); let (n5, _): (Answer, String) = try await door.post("/sync", Ask(changes: s.queue.filter { $0.vault == v }), to: c)
+    ok("the computer takes the order and the evening", s.take(n5).isEmpty && s.state?.order == [two[1], two[0]] && s.tasks.first { $0.id == two[1] }?.part(Day.today) == .evening)
+} else { ok("there are two tasks for the order", false) }
 
 // over iCloud Drive: here a normal folder
 let docs = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("Foki"), box = Box(token: c.token, documents: docs)

@@ -41,7 +41,7 @@ struct Client: Codable, Hashable, Identifiable { var id, name, state, plan, amou
     var word: String { ["trial": "On trial", "paying": "Paying", "unpaid": "Not paid", "free": "Free", "ended": "Ended"][state] ?? state }
     var end: String { ends.isEmpty ? "" : state == "trial" ? (ends < Day.today ? "Trial ended " : "Trial ends ") : state == "ended" ? "Ended " : stops ? "Ends " : "Renews " } }
 struct Deal: Codable, Hashable, Identifiable { var id, name, company, stage, value, close, next, nextDate, last: String; var waits: Bool; var status: String }
-struct Snapshot: Codable, Hashable { var vault: Vault; var now: String; var cards: [Card]; var tasks: [Job]; var vision: String; var goals: [Goal]; var numbers: [Figures]?; var notes: Bool?; var runs: [Run]?, clients: [Client]?, deals: [Deal]? }   // "notes": the computer takes changes of a note
+struct Snapshot: Codable, Hashable { var vault: Vault; var now: String; var cards: [Card]; var tasks: [Job]; var vision: String; var goals: [Goal]; var numbers: [Figures]?; var notes: Bool?; var runs: [Run]?, clients: [Client]?, deals: [Deal]?; var order: [String]? }   // "notes": the computer takes changes of a note
 
 /// One decision or one new task. The id lets the computer count it one time, also if the phone sends it again.
 struct Change: Codable, Hashable, Identifiable {
@@ -50,7 +50,8 @@ struct Change: Codable, Hashable, Identifiable {
     var item = "", title = "", note = "", text = "", who = "", at = ""
     var rev = 1
     var when: String?, due: String?, goal: String?   // of a task
-    var high: Bool?, check: [Step]?, memo: String?
+    var high: Bool?, check: [Step]?, memo: String?, eve: Bool?
+    var ids: [String]?                               // the new order of one part of the list
     var done: Bool?, gone: Bool?, n: Int?            // a new task that changed again before the computer had it. "n" counts these changes
 }
 extension Change { var lines: [String] { text.components(separatedBy: "\n") } }
@@ -130,15 +131,24 @@ struct Saved: Codable {
     /// The cards without the ones that the person decided already.
     var cards: [Card] { let gone = Set(mine.map(\.item)); return (state?.cards ?? []).filter { !gone.contains($0.id) }.sorted { ($0.order, $0.at) < ($1.order, $1.at) } }
     var tasks: [Job] {
-        let gone = Set(mine.filter { $0.act != "edit" }.map(\.item)), new = Dictionary(mine.filter { $0.act == "edit" }.map { ($0.item, $0) }, uniquingKeysWith: { _, b in b })
-        return (state?.tasks ?? []).filter { !gone.contains($0.id) }.map { x in guard let c = new[x.id] else { return x }; var j = x; j.title = c.text; j.when = c.when ?? ""; j.due = c.due ?? ""; if j.when != x.when { j.eve = false }; if j.when.count != 10 { j.time = "" }; j.high = c.high ?? j.high; j.check = c.check ?? j.check; j.memo = c.memo ?? j.memo; j.goal = c.goal ?? j.goal; return j }.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
+        let gone = Set(mine.filter { $0.act != "edit" && $0.act != "order" }.map(\.item)), new = Dictionary(mine.filter { $0.act == "edit" }.map { ($0.item, $0) }, uniquingKeysWith: { _, b in b })
+        return (state?.tasks ?? []).filter { !gone.contains($0.id) }.map { x in guard let c = new[x.id] else { return x }; var j = x; j.title = c.text; j.when = c.when ?? ""; j.due = c.due ?? ""; if j.when != x.when { j.eve = false }; j.eve = c.eve ?? j.eve; if j.when.count != 10 || c.eve == true && x.eve != true { j.time = "" }; j.high = c.high ?? j.high; j.check = c.check ?? j.check; j.memo = c.memo ?? j.memo; j.goal = c.goal ?? j.goal; return j }.sorted { ($0.day, $0.at) < ($1.day, $1.at) }
     }
     var added: [Change] { mine.filter { $0.act == "add" && $0.done != true && $0.gone != true } }
     /// All open tasks of the person in the parts of the list. A part without a task is not there.
     func parts(_ today: String = Day.today) -> [Part] {
-        let all = tasks.map { Entry(job: $0) } + added.filter { $0.who != "agent" }.map { c in Entry(job: Job(id: c.id, title: c.lines.first ?? c.title, memo: c.lines.dropFirst().joined(separator: "\n"), when: c.when ?? "", time: "", due: c.due ?? "", repeats: false, private: false, at: "9", rev: 1, eve: false, high: c.high ?? false, check: c.check ?? [], goal: c.goal ?? ""), new: c) }
-        func key(_ j: Job, _ k: Part.Kind) -> [String] { [k == .later ? j.when : !j.due.isEmpty && j.due <= today ? j.due : "9", j.time.isEmpty ? "99" : j.time, j.high == true ? "0" : "1", j.due.isEmpty ? "9" : j.due, j.at] }
+        let all = tasks.map { Entry(job: $0) } + added.filter { $0.who != "agent" }.map { c in Entry(job: Job(id: c.id, title: c.lines.first ?? c.title, memo: c.lines.dropFirst().joined(separator: "\n"), when: c.when ?? "", time: "", due: c.due ?? "", repeats: false, private: false, at: "9", rev: 1, eve: c.eve ?? false, high: c.high ?? false, check: c.check ?? [], goal: c.goal ?? ""), new: c) }
+        let place = Dictionary(sorted.enumerated().map { ($1, $0 + 1) }, uniquingKeysWith: { a, _ in a })   // a task without a place comes first, as on the computer
+        func key(_ j: Job, _ k: Part.Kind) -> [String] { [k == .later ? j.when : "", String(format: "%05d", place[j.id] ?? 0), !j.due.isEmpty && j.due <= today ? j.due : "9", j.time.isEmpty ? "99" : j.time, j.high == true ? "0" : "1", j.due.isEmpty ? "9" : j.due, j.at] }
         return Part.Kind.allCases.compactMap { k in let l = all.filter { $0.job.part(today) == k }.sorted { key($0.job, k).lexicographicallyPrecedes(key($1.job, k)) }; return l.isEmpty ? nil : Part(id: k, list: l) }
+    }
+    /// The order that the person made by hand, with the changes that still wait
+    var sorted: [String] { mine.filter { $0.act == "order" }.reduce(state?.order ?? []) { Self.join($0, $1.ids ?? []) } }
+    static func join(_ old: [String], _ ids: [String]) -> [String] { old.filter { !ids.contains($0) } + ids }
+    /// A new order for one part. Only one change of the order waits.
+    mutating func sort(_ ids: [String]) -> (now: Change, was: Change?) {
+        let v = vault, was = queue.last { $0.act == "order" && $0.vault == v }; queue.removeAll { $0.act == "order" && $0.vault == v }
+        let c = Change(vault: v, act: "order", ids: Self.join(was?.ids ?? [], ids)); queue.append(c); return (c, was)
     }
     /// The text of the notification for one day: what is planned for it or late. A private task does not show its title.
     func digest(_ day: String) -> (text: String, count: Int)? {
@@ -152,7 +162,7 @@ struct Saved: Codable {
     /// A task that the computer has: only the last version of a change waits.
     mutating func edit(_ x: Job, text: String, when: String, due: String, high: Bool? = nil, check: [Step]? = nil) -> Change {
         queue.removeAll { $0.act == "edit" && $0.item == x.id }
-        let c = Change(vault: vault, act: "edit", item: x.id, title: x.title, text: text, at: x.at, rev: x.rev, when: when, due: due, goal: x.goal, high: high ?? x.high, check: check ?? x.check, memo: state?.notes == true ? x.memo : nil); queue.append(c); return c
+        let c = Change(vault: vault, act: "edit", item: x.id, title: x.title, text: text, at: x.at, rev: x.rev, when: when, due: due, goal: x.goal, high: high ?? x.high, check: check ?? x.check, memo: state?.notes == true ? x.memo : nil, eve: x.eve); queue.append(c); return c
     }
     /// A task that the computer does not have yet.
     mutating func change(_ id: String, _ f: (inout Change) -> Void) { guard let i = queue.firstIndex(where: { $0.id == id }) else { return }; f(&queue[i]); queue[i].n = (queue[i].n ?? 0) + 1 }
@@ -233,6 +243,36 @@ struct Draft: Equatable {
         let n = memo.trimmingCharacters(in: .whitespacesAndNewlines); if n != x.memo.trimmingCharacters(in: .whitespacesAndNewlines) { x.memo = n }
         if x.when != when { x.when = when; x.eve = false; if when.count != 10 { x.time = "" } }; x.due = due; if x.goal != nil { x.goal = goal }; if x.high != nil { x.high = high }
         if x.check != nil { x.check = d.rows.map { Step(t: $0.t.trimmingCharacters(in: .whitespacesAndNewlines), on: $0.on) }.filter { !$0.t.isEmpty } }; return x
+    }
+}
+extension Job {
+    /// Changes the task so that it shows in this part. "false": the deadline does not allow it. The page has the same rules (lTo): change both.
+    mutating func move(to k: Part.Kind, day: String = "", _ today: String = Day.today) -> Bool {
+        let from = part(today), now = !due.isEmpty && due <= today; if from == k, k != .later || day.isEmpty || day == when { return true }
+        if now, k != .high, k != .today { return false }
+        if high == true, k == .today || k == .evening || k == .any { high = false }
+        switch k {
+        case .high: high = true; if from == .later || from == .someday { when = today; eve = false }
+        case .today: if !now { when = today; eve = false }
+        case .evening: when = today; eve = true; time = ""
+        case .any: when = ""; eve = false; time = ""
+        case .someday: when = "someday"; eve = false; time = ""
+        case .later: guard !day.isEmpty else { return false }; when = day; eve = false
+        }
+        return true
+    }
+}
+/// One line of the list: the title of a part or a task. All lines are in one list, so that a task can move from one part to another.
+enum Line: Hashable, Identifiable {
+    case head(Part), task(Entry, Part.Kind)
+    var id: String { switch self { case .head(let p): "#" + p.id.rawValue; case .task(let e, _): e.id } }
+    static func all(_ parts: [Part], someday: Bool) -> [Line] { parts.flatMap { p in [.head(p)] + (p.id != .someday || someday ? p.list.map { .task($0, p.id) } : []) } }
+    /// Where the task goes: its part, the day (only for "Upcoming") and the new order of the part.
+    static func drop(_ l: [Line], _ from: Int, _ to: Int) -> (entry: Entry, part: Part.Kind, day: String, ids: [String])? {
+        guard l.indices.contains(from), case .task(let e, _) = l[from] else { return nil }; var r = l; r.remove(at: from); let at = min(max(to > from ? to - 1 : to, 1), r.count)
+        guard let h = r[..<at].lastIndex(where: { if case .head = $0 { true } else { false } }), case .head(let p) = r[h] else { return nil }
+        let list = p.list.filter { $0.id != e.id }, i = min(at - h - 1, list.count); var ids = list.map(\.id); ids.insert(e.id, at: i)
+        return (e, p.id, p.id == .later ? (i > 0 ? list[i - 1] : list.first)?.job.when ?? e.job.when : "", ids)
     }
 }
 struct Entry: Hashable, Identifiable { var job: Job; var new: Change?; var id: String { job.id } }

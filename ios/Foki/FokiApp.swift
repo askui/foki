@@ -125,15 +125,16 @@ struct ListView: View {
     @State private var someday = false
     var body: some View {
         let parts = m.saved.parts(), agents = m.saved.added.filter { $0.who == "agent" }
+        let lines = Line.all(parts, someday: someday)
         let open = m.open.flatMap { id in parts.contains { p in (p.id != .someday || someday) && p.list.contains { $0.id == id } } ? id : nil }
         NavigationStack { ScrollViewReader { s in
             List {
                 Text("To do").font(.largeTitle.bold()).frame(maxWidth: .infinity, alignment: .leading).modifier(Rest(off: open != nil, tap: close)).listRowSeparator(.hidden).accessibilityAddTraits(.isHeader)
-                ForEach(parts) { p in Section {
-                    if p.id != .someday || someday { ForEach(p.list) { e in
-                        if e.id == open { card(e, { show(s, e.id, .bottom) }, { show(s, e.id, nil) }) } else { Group { line(e, p.id); if wide.contains(e.id) { steps(e) } }.modifier(Rest(off: open != nil, tap: close)) }
-                    } }
-                } header: { head(p).modifier(Rest(off: open != nil, tap: close)) }.listSectionSeparator(.hidden) }
+                ForEach(lines) { l in switch l {
+                    case .head(let p): head(p).padding(.top, 4).modifier(Rest(off: open != nil, tap: close)).listRowSeparator(.hidden).moveDisabled(true)
+                    case .task(let e, let k):
+                        if e.id == open { card(e, { show(s, e.id, .bottom) }, { show(s, e.id, nil) }).moveDisabled(true) } else { Group { line(e, k); if wide.contains(e.id) { steps(e) } }.modifier(Rest(off: open != nil, tap: close)).moveDisabled(open != nil || !m.sorts || wide.contains(e.id)) }
+                } }.onMove { a, b in if let i = a.first { withAnimation { m.drop(lines, i, b) } } }
                 if !agents.isEmpty { Section { ForEach(agents) { c in HStack(alignment: .firstTextBaseline, spacing: 12) { Image(systemName: "arrow.up.circle").font(.title3); VStack(alignment: .leading, spacing: 2) { Text(c.title); Text("Starts when your computer has it").font(.footnote).foregroundStyle(.secondary) } }.swipeActions { Button("Delete", role: .destructive) { withAnimation { m.change(c) { $0.gone = true } } } } } } header: { Text("For an agent").font(.title3.bold()).foregroundStyle(Color.primary).textCase(nil) }.listSectionSeparator(.hidden) }
                 if parts.isEmpty, agents.isEmpty { Text("Nothing is open. Write what you need in the field below.").foregroundStyle(.secondary).listRowSeparator(.hidden) }
                 if open != nil { Color.clear.frame(height: 420).modifier(Rest(off: true, tap: close)).listRowSeparator(.hidden) }
@@ -169,11 +170,11 @@ struct ListView: View {
         }
         .swipeActions(edge: .trailing) { Button("Delete", role: .destructive) { withAnimation { m.delete(e) } } }
         .swipeActions(edge: .leading) { if m.rich { Button(x.high == true ? "Normal" : "High priority") { withAnimation { m.set(e) { $0.high = x.high != true } } }.tint(.gray) } }
-        .contextMenu {
+        .accessibilityActions {   // a long press drags the task
             Button("Today", systemImage: "sun.max") { plan(e, Day.today) }; Button("Tomorrow", systemImage: "sunrise") { plan(e, Day.text(Date().addingTimeInterval(86400))) }; Button("Someday", systemImage: "archivebox") { plan(e, "someday") }
             if !x.when.isEmpty { Button("No day", systemImage: "calendar.badge.minus") { plan(e, "") } }
             if m.rich { Button(x.high == true ? "Normal priority" : "High priority", systemImage: "exclamationmark") { withAnimation { m.set(e) { $0.high = x.high != true } } } }
-            Divider(); Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { m.delete(e) } }
+            Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { m.delete(e) } }
         }
     }
     func steps(_ e: Entry) -> some View {
