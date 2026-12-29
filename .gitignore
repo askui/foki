@@ -10,3 +10,5 @@ secrets.json
 .DS_Store
 vault/.obsidian/workspace*.json
 vault/.obsidian/plugins/
+xcuserdata/
+ios/build/

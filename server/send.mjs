@@ -45,6 +45,16 @@ export function makeSender({ claude, logFile: file, idle = 120000, wait = 60000 
     close: () => live?.close(),
     use: (server, tool, args) => call(server, tool, args), // for serve.mjs, which checks first that the person allowed this function
     slack(tool, args) { if (!SLACK.has(tool)) throw err('The app does not use this function of Slack.', 'refused'); return call('Slack', tool, args).then(r => { const t = r.content.map(c => c.text || '').join('\n'); let p = r.payload; if (p == null) try { p = JSON.parse(t); } catch { p = t; } return { ...r, payload: p }; }); },
+    // Where are the drafts that the app made? It only reads. Gmail keeps the id of the draft in the address of the message, so there is no guess.
+    async drafts(l) {
+      const want = (l || []).filter(d => /^r-?\d+$/.test(d?.draftId || '')).slice(0, 50), out = {}; if (!want.length) return out;
+      const find = async query => { const r = await call('Gmail', 'search_threads', { query, pageSize: 50, view: 'THREAD_VIEW_METADATA_ONLY' }); let d = r.payload; if (!d) try { d = JSON.parse(r.content.map(c => c.text || '').join('')); } catch { throw err('Gmail gave no list.', 'refused'); } return { all: !d.nextPageToken, l: (d.threads || []).flatMap(t => t.messages || []) }; };
+      const of = (l, d) => l.find(m => String(m.viewUrl || '').endsWith('msg-a:' + d.draftId)), later = await find('in:scheduled');
+      for (const d of want) { const m = of(later.l, d); if (m && !(m.labelIds || []).includes('SENT')) out[d.item] = { state: 'scheduled', date: m.date }; }
+      const rest = want.filter(d => !out[d.item]); if (!rest.length) return out;
+      const gone = await find('in:sent newer_than:60d'); for (const d of rest) { const m = of(gone.l, d); if (m && (m.labelIds || []).includes('SENT')) out[d.item] = { state: 'sent', date: m.date }; else if (later.all && gone.all) out[d.item] = { state: 'draft' }; }
+      return out;
+    },
     async send(tool, a) {
       if (tool === 'email' || tool === 'draft') {
         const to = list(a.to, 'To'), cc = list(a.cc, 'Cc'), subject = String(a.subject || '').trim(), body = String(a.body || '').trim(); if (!to.length) throw err('The email has no recipient.', 'refused'); if (!subject || !body) throw err('The email needs a subject and a text.', 'refused');

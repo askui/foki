@@ -19,7 +19,7 @@ The app runs on your computer, with your own model and your own MCP servers. Age
 ## How it works
 
 1. **An agent proposes.** It reads your email, your calendar, your CRM or your issues, and writes a card. The card says what happens, why, and which text goes out.
-2. **You decide.** Swipe right to approve and left to reject. You can also change the text or add context.
+2. **You decide.** Swipe right to approve, left to reject and up to see it later. You can also change the text or add context.
 3. **An agent does the work.** You see each run and its result.
 4. **It learns.** If you reject a card, you can say why. The agent reads this before it proposes again.
 
@@ -115,13 +115,15 @@ The installers are not signed with a developer certificate yet. This is the reas
 | Page | Content |
 |---|---|
 | **Decide** | All proposals, one card at a time |
-| **List** | Your to-dos and the results of agents. Write "Call Dana tomorrow 15:00", and Foki reads the day, deadlines, repeats, steps, tags and projects. |
+| **List** | Your to-dos and the results of agents. Write "Call Dana tomorrow 15:00", and Foki reads the day, deadlines, repeats, subtasks, tags and projects. |
 | **Deals** | A small sales board. It shows when a CRM is connected, and an agent keeps it equal with your CRM. You choose its name and its stages. |
 | **Numbers** | Your numbers with small charts, customers, marketing, a profit and loss table, your team and your OKRs. Press a number to see its source. |
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
 | **Settings** | Your company, runs, models, tools and your direction |
 
 **Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser.
+
+**On your iPhone.** Swipe your cards on the phone. It connects directly to your computer in the same network. For the time on the go, it can sync over an encrypted folder in your iCloud Drive. You build the app with Xcode: [how it works](docs/guide.md#foki-on-your-iphone).
 
 **Your own shortcuts.** Open Settings, General, press the button of a shortcut and then press your keys. This works for the quick entry, for search, for each action on a card and for each page.
 
@@ -160,6 +162,10 @@ You can choose another model for each run. Runs start by a schedule, so look at 
 ## Website and code
 
 An agent can change files in a repository on GitHub. It edits a copy and has no shell and no Git. Foki makes a branch, runs your check and opens the pull request. Nothing in Foki merges. See the [guide](docs/guide.md#website-and-code-changes).
+
+## Share a vault
+
+A private Git repository brings one vault to your colleagues or your other computers. You share by hand, or Foki shares each change by itself. Two versions come together field by field, and Foki asks you only if two people changed the same text. Private cards and keys stay on your computer. See the [guide](docs/guide.md#share-a-vault).
 
 ## Tools
 

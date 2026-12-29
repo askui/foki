@@ -9,11 +9,12 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
-import { HOME, writePrivate, launch } from './store.mjs';
+import { HOME, writePrivate, launch } from './store.mjs'; import { filesOf, given, inVault, jpeg, paths } from './files.mjs';
 import { makeVaults, home } from './vaults.mjs'; import { makeNotes } from './notes.mjs';
 import { makeSender, SLACK } from './send.mjs';
 import { makeVault } from './vault.mjs'; import { makeFinder } from './find.mjs';
-import { makeServe } from './serve.mjs'; import { makeCode } from './code.mjs';
+import { makePhone } from './phone.mjs';
+import { makeSync } from './sync.mjs'; import { makeServe } from './serve.mjs'; import { makeCode } from './code.mjs';
 import { sampleDocs, sampleResult } from './sample.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,18 +39,18 @@ const saveState = () => { if (!vaults.there(vaults.cur())) return; const { sampl
 // ---------- the open vault ----------
 let watcher = null;
 function mount() {
-  config = loadConfig(); vaults.keys(); watcher?.close(); watcher = null; const v = vaults.cur(); deals.reset(); state = { runs: {} }; if (!vaults.there(v)) { finder.changed(); return; }
+  config = loadConfig(); vaults.keys(); watcher?.close(); watcher = null; const v = vaults.cur(); deals.reset(); sync.reset(); state = { runs: {} }; if (!vaults.there(v)) { finder.changed(); return; }
   try { vaults.prepare(v.path); } catch (e) { console.error('[vault]', e.message); } const s = readJson(path.join(v.path, '.foki', 'state.json'), {}); state = { ...s, runs: s.runs || {} };
   if (!config.sample) for (const st of Object.values(state.runs)) if (st.last_run?.status === 'RUNNING') { st.last_run.status = 'FAILED'; st.last_run.finished_at = new Date().toISOString(); release(st.last_run); } // the app was closed during a run
   // One watcher for the whole vault: the documents that an agent writes, and the notes of the person
-  try { watcher = fs.watch(v.path, { recursive: true }, (_e, f) => { const rel = String(f || '').replace(/\\/g, '/'), p = rel.split('/'); if (p[0] === '.foki') { if (!config.sample && p[1] === 'db' && p.length === 4 && p[3].endsWith('.json')) changed(p[2]); } else touched(rel); }); watcher.on('error', () => { }); } catch { }
+  try { watcher = fs.watch(v.path, { recursive: true }, (_e, f) => { const rel = String(f || '').replace(/\\/g, '/'), p = rel.split('/'); if (!config.sample) sync.touch(rel); if (p[0] === '.git') return; if (p[0] === '.foki') { if (!config.sample && p[1] === 'db' && p.length === 4 && p[3].endsWith('.json')) changed(p[2]); } else touched(rel); }); watcher.on('error', () => { }); } catch { }
   if (!running.has(CODE)) fs.rmSync(path.join(vaults.here(v.id), 'code'), { recursive: true, force: true }); // copies that a crash left
   finder.changed(); vault.changed();
 }
 const late = new Set(); let lateT = null; const touched = rel => { if (late.size < 200) late.add(rel); else { late.clear(); late.add(''); } clearTimeout(lateT); lateT = setTimeout(() => { const l = [...late]; late.clear(); for (const r of l) deals.touch(r); }, 300); lateT.unref?.(); };
 // Opens another vault. The windows load themselves again. A change from a window that still shows the old vault does not go into the new one.
 async function openVault(id) {
-  const no = () => { if (running.size) throw Object.assign(new Error('An agent still works in this vault. Wait until it ends, or stop it.'), { status: 409 }); }; if (vaults.cur()?.id === id && vaults.there(vaults.cur()) && watcher) return; no(); await settings.close(); no();
+  const no = () => { if (running.size) throw Object.assign(new Error('An agent still works in this vault. Wait until it ends, or stop it.'), { status: 409 }); }; if (vaults.cur()?.id === id && vaults.there(vaults.cur()) && watcher) return; no(); await settings.close(); await sync.idle(); no();
   sender.close(); vault.flush(); for (const r of late) deals.touch(r); late.clear(); vaults.use(id); mount(); setTimeout(() => { for (const c of clients) c.write('data: ' + JSON.stringify({ vault: vaults.cur()?.id || '' }) + '\n\n'); }, 400).unref?.(); // the window that asked for it opens its next page first
 }
 
@@ -79,7 +80,7 @@ const serve = makeServe({ finder, readDoc, writeDoc, list: listCol, settings, se
 
 // ---------- the vault: the app writes its own data into foki/, and an agent fills the other notes from the connected tools ----------
 const FILL = 'run-vault', vaultOn = () => !!config.ready && !config.sample && config.vaultSync !== false && vaults.there(vaults.cur());
-const vault = makeVault({ dir: () => vaults.folder(), on: vaultOn, db: { list: listCol, doc: readDoc, get tools() { return settings.connected(); } } });
+const vault = makeVault({ dir: () => vaults.folder(), on: vaultOn, db: { list: listCol, doc: readDoc, get tools() { return config.shared ? [] : settings.connected(); } } }); // each computer has its own tools, so a shared vault does not name them
 const vs = () => (state.vault ??= {}), toolKeys = () => settings.connected().map(t => t.key), newTools = () => settings.connected().filter(t => !(vs().done || []).includes(t.key));
 // When the agent starts itself: some time after a new tool is there, and one time on each workday. A failed or stopped run does not start again before the next workday.
 let seenTools = '', seenAt = 0;
@@ -90,11 +91,11 @@ export function fillDue(now = new Date()) {
   if (newTools().length && v.tried !== keys) return true; return ![0, 6].includes(now.getDay()) && now.getHours() >= 6 && v.day !== now.toLocaleDateString('sv-SE');
 }
 function fillText() { const n = newTools(), v = vs(); v.tried = toolKeys().sort().join(); v.day = new Date().toLocaleDateString('sv-SE'); v.next = toolKeys(); saveState(); return '\n\n' + (n.length ? 'New tools. Do the first fill for them: ' + n.map(t => t.name).join(', ') + '.' : 'There is no new tool.') + (v.ok ? ' The last update of the vault was at ' + v.ok + '. Read only what is newer in the other tools.' : ''); }
-setInterval(() => { try { if (!fillDue()) return; const n = newTools(); scheduled(runById(FILL), n.length ? 'New: ' + n.map(t => t.name).join(', ') : 'Keeps your vault current').catch(e => console.error('[vault]', e.message)); } catch (e) { console.error('[vault]', e.message); } }, 30000).unref?.();
+setInterval(() => { try { if (!fillDue()) return; const n = newTools(); Promise.resolve(!n.length && sync.claim(['run_' + FILL + '_' + new Date().toLocaleDateString('sv-SE')])).then(o => { if (o?.size) { vs().day = new Date().toLocaleDateString('sv-SE'); return saveState(); } if (!running.has(FILL)) return scheduled(runById(FILL), n.length ? 'New: ' + n.map(t => t.name).join(', ') : 'Keeps your vault current'); }).catch(e => console.error('[vault]', e.message)); } catch (e) { console.error('[vault]', e.message); } }, 30000).unref?.();
 
 // ---------- live updates (server-sent events) ----------
 const clients = new Set(); const pending = new Set(); let timer = null;
-function changed(col) { finder.changed(); vault.changed(); pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
+let tieT = null; function changed(col) { if (col === 'items') { clearTimeout(tieT); tieT = setTimeout(tie, 400); tieT.unref?.(); } finder.changed(); vault.changed(); pending.add(col); clearTimeout(timer); timer = setTimeout(() => { const cols = [...pending]; pending.clear(); for (const r of clients) r.write('data: ' + JSON.stringify({ cols }) + '\n\n'); }, 120); }
 // The version of the page. An open window loads itself again when it changes.
 const pageV = () => { try { return ['index.html', 'shim.js'].map(f => Math.round(fs.statSync(path.join(ROOT, 'app', f)).mtimeMs)).join('-'); } catch { return ''; } };
 let vT; try { fs.watch(path.join(ROOT, 'app'), () => { clearTimeout(vT); vT = setTimeout(() => { for (const c of clients) c.write('data: ' + JSON.stringify({ v: pageV() }) + '\n\n'); }, 800); vT.unref?.(); }); } catch { }
@@ -120,7 +121,18 @@ function findCommand(c) {
   return [path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', ...(process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm')] : [])].map(d => withEnd(path.join(d, c))).find(Boolean) || c;
 }
 const onPath = c => (process.env.PATH || '').split(path.delimiter).some(d => d && !!withEnd(path.join(d, c)));
+// Two computers with the same vault never do the same work. The first one puts a mark into the repository. The other one leaves the card to it.
+const starting = new Set(), CARDS = /\bitems\/([\w-]+)/g;
 async function fire(id, text, by) {
+  const run = runById(id), refs = [...new Set([...String(text || '').matchAll(CARDS)].map(m => m[1]))]; if (!run || running.has(id) || config.sample || !refs.length || !config.sync?.mode) return fireNow(id, text, by);
+  if (starting.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' }); starting.add(id);
+  try {
+    const other = await sync.claim(refs); if (other.size) { for (const k of other) text = text.replace(new RegExp('\\bitems/' + k + '\\b(, )?', 'g'), ''); text = text.replace(/, \. /, '. '); }
+    if (other.size && !/\b(items|ideas|meta)\/[\w-]+/.test(text)) { const r = /\bruns\/([\w-]+)/.exec(text)?.[1], d = r && readDoc('runs', r); if (d) writeDoc('runs', r, { ...d, status: 'done', step: '', finished: new Date().toISOString(), result: 'Another computer works on this already: ' + [...other].join(', ') + '.' }); return { session_id: 'other', status: 'RUNNING' }; }
+    try { return await fireNow(id, text, by); } catch (e) { sync.release(refs.filter(k => !other.has(k))).catch(() => { }); throw e; }
+  } finally { starting.delete(id); }
+}
+async function fireNow(id, text, by) {
   const run = runById(id); if (!run) throw Object.assign(new Error('unknown run ' + id), { code: 'not_found' });
   if (running.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' });
   if (config.sample) return sampleRun(id, text);
@@ -128,17 +140,22 @@ async function fire(id, text, by) {
   if (!vaults.cur() || !vaults.alive()) throw Object.assign(vaults.gone(), { code: 'no_vault' }); let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(vaults.promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
   running.set(id, null); try { if (id === FILL) text += fillText(); const r = await begin(run, prompt, text, by); if (own) state.runs[id].last_run.mine = own.later; return r; } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
 }
+// The files of the cards of a run, with their real names. The copies are in the folder of the logs, which Git and the phone never get, and they go away after the run.
+function handed(text, box) {
+  const L = []; for (const k of new Set([...String(text || '').matchAll(CARDS)].map(m => m[1]))) for (const f of given(readDoc('items', k), inData('blobs'))) try { const to = path.join(box, k, f.rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f.at, to, fs.constants.COPYFILE_FICLONE); L.push('- items/' + k + (f.mine ? ' (added by {owner})' : '') + ': ' + to); } catch (e) { console.error('[files]', e.message); }
+  return L.length ? '\n\nFiles of these cards. Read them before you start. They are copies that go away after this run:\n' + L.join('\n') : '';
+}
 async function begin(run, prompt, text, by) {
   const id = run.id, m = settings.resolve(run.model || config.agent.model), mcp = await settings.forRun();
   const session = 'local-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), log = inData('logs', new Date().toISOString().replace(/[:.]/g, '-') + '_' + id + '.log');
-  const mcpFile = path.join(os.tmpdir(), 'foki-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), clean = () => { temps.delete(clean); for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } };
-  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : ''), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: vaults.data(), workspace: workspace(), owner: config.me?.name || 'the owner', repos: (config.repos || []).map(r => r.name).join(', ') || 'none', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
+  const mcpFile = path.join(os.tmpdir(), 'foki-' + session + '.json'), denyFile = mcpFile.replace(/json$/, 'rules.json'), box = inData('logs', 'files-' + session), clean = () => { temps.delete(clean); for (const x of [mcpFile, denyFile]) try { fs.unlinkSync(x); } catch { } try { fs.rmSync(box, { recursive: true, force: true }); } catch { } };
+  temps.add(clean); const vars = { prompt: prompt + (text ? '\n\n' + text : '') + handed(text, box), model: m.model, mcpConfig: mcpFile, db: dbDir(), data: vaults.data(), workspace: workspace(), owner: config.me?.name || 'the owner', repos: (config.repos || []).map(r => r.name).join(', ') || 'none', today: new Date().toLocaleDateString('sv-SE'), now: new Date().toISOString() };
   vars.prompt = vars.prompt.replace(/\{(data|db|workspace|owner|repos|today|now)\}/g, (x, k) => vars[k]);
   const cwd = vars.workspace, api = m.format !== 'claude'; let command = findCommand(config.agent.command), args = (config.agent.args || []).map(a => fill(a, vars)), env = { ...process.env, ...(config.agent.env || {}) };
   if (api) { command = process.execPath; args = [path.join(ROOT, 'server', 'agent.mjs')]; env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }; }
   else if (/^claude(\.\w+)?$/.test(path.basename(command))) { const ok = Object.entries(mcp.allowed).flatMap(([k, l]) => l.map(t => 'mcp__' + k.replace(/[^\w-]/g, '_') + '__' + t)); const long = WIN && ok.join().length > 8000; if (ok.length && !long) args.push('--allowedTools', ok.join(',')); if (!args.includes('--settings')) { writePrivate(denyFile, JSON.stringify({ permissions: { ...(long ? { allow: ok } : {}), deny: [...await settings.denied().catch(() => []), ...guarded()] } })); args.push('--settings', denyFile); } }
   const out = fs.openSync(log, 'a'); fs.writeSync(out, `# ${run.name} (${id}), started by ${by}\n# model ${m.name}\n# ${command} ${args.map(a => a.length > 80 ? JSON.stringify(a.slice(0, 80) + '...') : JSON.stringify(a)).join(' ')}\n# cwd ${cwd}\n\n`);
-  const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log: path.basename(log), refs: [...new Set(String(text || '').match(/\bitems\/[\w-]+/g) || [])] } }; saveState();
+  const st = state.runs[id] || {}; state.runs[id] = { ...st, last_run: { fired_at: new Date().toISOString(), session_id: session, status: 'RUNNING', finished_at: '', log: path.basename(log), refs: [...new Set(String(text || '').match(/\bitems\/[\w-]+/g) || [])] } }; saveState(); born(id, session, state.runs[id].last_run.refs);
   let child;
   try { if (!api) writePrivate(mcpFile, JSON.stringify({ mcpServers: mcp.servers })); child = launch(command, args, { cwd, env: { ...env, FOKI_DATA: vars.data }, stdio: [api ? 'pipe' : 'ignore', out, out] }); }
   catch (e) { clean(); finish(id, session, 'FAILED'); throw Object.assign(new Error('The agent did not start: ' + e.message), { code: 'spawn_failed' }); }
@@ -149,14 +166,21 @@ async function begin(run, prompt, text, by) {
   return { session_id: session, status: 'RUNNING' };
 }
 // An agent writes documents and notes. The settings of the vault, the list of sent messages and the instructions of the runs belong to the app.
-const guarded = () => ['settings.json', 'state.json', 'sent.json', 'prompts/**'].map(f => 'Edit(//' + inData(f).replace(/\\/g, '/').replace(/^([A-Za-z]):/, '$1').replace(/^\//, '') + ')');
+const guarded = () => [...['settings.json', 'state.json', 'sent.json', 'sync.json', 'prompts/**'].map(f => 'Edit(//' + inData(f).replace(/\\/g, '/').replace(/^([A-Za-z]):/, '$1').replace(/^\//, '') + ')'), ...(config.sync?.mode ? ['commit', 'push', 'pull', 'merge', 'rebase', 'reset', 'checkout', 'stash'].map(c => 'Bash(git ' + c + ':*)') : [])]; // the app shares the vault itself
 const running = new Map(), temps = new Set();
 // The person stops a run. The answer comes after the process ended, so the agent writes nothing after it.
 async function stop(id) {
   if (!running.has(id)) return { stopped: false }; const child = running.get(id); if (!child) throw Object.assign(new Error('this run is starting'), { code: 'starting' });
   child.stopped = true; const end = new Promise(r => { child.once('exit', r); child.once('error', r); }); child.kill('SIGTERM'); const t = setTimeout(() => child.kill('SIGKILL'), 4000); await end; clearTimeout(t); return { stopped: true };
 }
-function finish(id, session, status) { running.delete(id); const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); if (id === FILL && status === 'SUCCEEDED') Object.assign(vs(), { done: vs().next || [], ok: lr.fired_at }); const mine = lr.mine || {}; delete lr.mine; saveState(); if (status !== 'STOPPED') { codeAfter(mine); release(lr); } } }
+function finish(id, session, status) { running.delete(id); if (config.sync?.mode) sync.touch('.'); try { grown(session); } catch (e) { console.error('[from]', e.message); } const lr = state.runs[id]?.last_run; if (lr && lr.session_id === session && lr.status === 'RUNNING') { lr.status = status; lr.finished_at = new Date().toISOString(); if (id === FILL && status === 'SUCCEEDED') Object.assign(vs(), { done: vs().next || [], ok: lr.fired_at }); const mine = lr.mine || {}; delete lr.mine; saveState(); if (status !== 'STOPPED') { codeAfter(mine); release(lr); } } }
+// ---------- cards that belong together ----------
+// "from" on a card is the task or the card that it follows from. The finished one then leaves Decide, because the new card shows its result. "next" holds these cards, so it is filed one time for each of them.
+function tie() { if (config.sample || !vaults.cur() || !vaults.alive()) return; try { const L = listCol('items'); for (const { id, data: c } of L) { if (typeof c?.from !== 'string' || c.from === id) continue; const p = L.find(d => d.id === c.from)?.data; if (!p || p.status !== 'done' || p.by === 'hand' || p.type === 'Suggest' || (Array.isArray(p.next) ? p.next : []).includes(id)) continue; p.next = [...(Array.isArray(p.next) ? p.next : []), id]; writeDoc('items', c.from, { ...p, filed: true }); } } catch (e) { console.error('[tie]', e.message); } }
+// The agent writes "from" itself. If it forgot it, the case is still clear when one run worked on one card and no other run was active.
+const births = new Map(), cardIds = () => listCol('items').map(d => d.id).filter(k => /^A-/.test(k));
+function born(id, session, refs) { const others = [...running.keys()].some(k => k !== id && k !== CODE); for (const b of births.values()) b.solo = false; births.set(session, { ids: new Set(id === DECIDE ? cardIds() : []), solo: id === DECIDE && !others && refs.length === 1, ref: refs[0]?.split('/')[1] }); }
+function grown(session) { const b = births.get(session); births.delete(session); if (!b?.solo || !readDoc('items', b.ref)) return; for (const k of cardIds()) { if (b.ids.has(k) || k === b.ref) continue; const d = readDoc('items', k); if (d && !d.from && d.status === 'open') writeDoc('items', k, { ...d, from: b.ref }); } }
 // A card must not stay on "running" after its agent ended. The person then decides what happens next.
 function release(lr) { for (const ref of lr.refs || []) try { const k = ref.split('/')[1], d = readDoc('items', k); if (d?.status === 'running' && !code.has(k)) writeDoc('items', k, { ...d, status: 'failed', filed: false, at: new Date().toISOString(), result: 'The agent ended before it finished this. Check what is done already, then let an agent try again.' }); } catch (e) { console.error('[release]', ref, e.message); } }
 // ---------- changes in a repository (code.mjs) ----------
@@ -187,6 +211,19 @@ function codeCards(text) {
   rest = rest.replace(/, \. /, '. '); return { now, later, text: rest, rest: /\b(items|ideas|meta)\/[\w-]+/.test(rest) };
 }
 function codeAfter(mine) { for (const [id, card] of Object.entries(mine)) try { const d = readDoc('items', id); if (!d?.repo || !['approved', 'running'].includes(d.status)) continue; if (/^T-/.test(id)) code.add(id, { ...card, repo: d.repo }); else writeDoc('items', id, { ...d, status: 'open', sent: '', note: '', step: '', rev: (d.rev || 1) + 1, at: new Date().toISOString() }); } catch (e) { console.error('[code]', id, e.message); } }
+// ---------- the repository of the vault (sync.mjs) ----------
+const sync = makeSync({
+  find: findCommand, dir: () => vaults.there(vaults.cur()) ? vaults.folder() : '', on: () => !config.sample && !!config.ready, busy: () => running.size > 0, person: () => config.me?.name || '', gits: path.join(HOME, 'git'),
+  get: () => config.sync || {}, set: x => { vaults.save(c => { c.sync = { ...(c.sync || {}), ...x }; if (x.mode) c.shared = true; }); config = loadConfig(); vault.changed(); },
+  tell: () => { config = loadConfig(); const d = 'data: ' + JSON.stringify({ sync: sync.state() }) + '\n\n'; for (const c of clients) c.write(d); }
+});
+async function syncApi(method, p, b) {
+  if (method === 'POST' && p === '/clone') {
+    if (!['hand', 'auto'].includes(b.mode)) throw Object.assign(new Error('Choose how to share.'), { status: 400 }); if (running.size) throw Object.assign(new Error('An agent still works in this vault. Wait until it ends, or stop it.'), { status: 409 }); const at = path.resolve(home(b.parent || '~')); vaults.check(path.join(at, 'x'));
+    const r = await sync.clone(b.url, at, b.name), id = vaults.add(r.dir, true); await openVault(id); await sync.handle('POST', '/mode', { mode: b.mode }).catch(e => { if (!e.at) throw e; }); return { ok: true, id };
+  }
+  return sync.handle(method, p, b);
+}
 mount();
 // In the sample mode this takes the place of an agent: it only marks the cards.
 function sampleRun(id, text) {
@@ -201,20 +238,45 @@ async function scheduled(r, why = '') { // the run document takes the report, th
   const key = 'r' + Date.now(), d = { task: r.id, by: 'schedule', why, at: new Date().toISOString(), items: [], status: 'started', session: '', finished: '', step: '', result: '' }; writeDoc('runs', key, d);
   try { const x = await fire(r.id, 'This is a scheduled run. The run document is runs/' + key + '. Do the full run.', 'schedule'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); } catch (e) { writeDoc('runs', key, { ...d, status: 'failed', finished: new Date().toISOString(), result: 'The run did not start: ' + e.message }); throw e; }
 }
+// ---------- the phone ----------
+// Its decisions start the same run as a decision in the window. If an agent works now, the new work waits.
+const TASK = 'run-decisions'; let workT = null; const startWork = (ms = 3000) => { clearTimeout(workT); workT = setTimeout(() => phoneWork().catch(e => console.error('[phone]', e.message)), ms); workT.unref?.(); };
+async function phoneWork() {
+  const L = listCol('items').map(d => ({ ...d.data, id: d.id })).filter(x => !x.sent && (x.status === 'context' || x.status === 'approved' && x.kind !== 'you' || x.status === 'rejected' && x.note && !x.learned)); if (!L.length) return; if (running.has(TASK)) return startWork(20000);
+  const key = 'r' + Date.now(), at = new Date().toISOString(), refs = L.map(x => 'items/' + x.id), mark = sent => { for (const x of L) { const d = rawDoc('items', x.id); if (d) writeDoc('items', x.id, { ...d, sent }); } }; mark(at); writeDoc('runs', key, { task: TASK, by: 'phone', why: 'You decided on your phone: ' + L.map(x => x.id).join(', '), at, items: refs, status: 'started', session: '', finished: '', step: '', result: '' });
+  try { const x = await fire(TASK, 'New work in the database: ' + refs.join(', ') + '. Read these documents. Carry out the approved work and learn from the rejected cards. The run document is runs/' + key + '.', 'phone'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); }
+  catch (e) { mark(''); try { fs.unlinkSync(file('runs', key)); } catch { } changed('runs'); if (e.code === 'already_running') return startWork(20000); if (e.code === 'no_repository') return startWork(120000); throw e; }
+}
+// The runs that a phone can start: the ones that need no choice. "Your decisions" starts itself after a decision.
+const phoneRuns = () => config.runs.filter(r => r.id !== TASK && !r.held).slice(0, 40).map(r => { const l = lastRuns()[r.id]?.last_run; return { id: r.id, name: String(r.name || r.id).slice(0, 80), what: String(r.what || '').slice(0, 300), state: running.has(r.id) ? 'running' : /FAIL/.test(l?.status || '') ? 'failed' : l ? 'done' : '', last: l?.fired_at || '' }; });
+async function phoneRun(id) {
+  const key = 'r' + Date.now(), at = new Date().toISOString(); writeDoc('runs', key, { task: id, by: 'phone', why: 'You started it on your phone', part: '', context: '', at, items: [], status: 'started', session: '', finished: '', step: '', result: '' });
+  try { const x = await fire(id, 'The person started this run by hand on the phone. The run document is runs/' + key + ' in the app database. Read it first. Do the full run.', 'phone'); writeDoc('runs', key, { ...readDoc('runs', key), session: x.session_id }); }
+  catch (e) { try { fs.unlinkSync(file('runs', key)); } catch { } changed('runs'); throw e; }
+}
+const cardFiles = x => config.sample || !vaults.alive() ? [] : filesOf(x, { folder: vaults.folder(), blobs: inData('blobs'), stored: id => path.join(dbDir(), 'files', id + '.json') });
+const phone = makePhone({ files: cardFiles, list: listCol, readDoc, writeDoc, work: startWork, crm: () => !!(config.sample || settings.crm()), currency: () => config.currency || 'EUR', runs: phoneRuns, start: phoneRun, vault: () => ({ id: config.sample ? 'sample' : vaults.cur()?.id || '', name: config.sample ? 'Sample data' : vaults.cur() ? vaults.nameOf(vaults.cur()) : '' }), log: t => { try { fs.appendFileSync(inData('logs', 'phone.log'), new Date().toISOString() + ' ' + t.replace(/[\r\n]/g, ' ') + '\n'); } catch { } } });
 let lastTick = Date.now(); const planned = {}; // the local minute of the last planned start, so that the double hour in autumn starts a run one time
-setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (!n || n > now || config.sample || !config.ready || !vaults.alive() || loadConfig().runs.find(x => x.id === r.id)?.enabled === false) continue; const at = n.toLocaleString('sv-SE'); if (planned[r.id] === at) continue; planned[r.id] = at; scheduled(r).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
+setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (!n || n > now || config.sample || !config.ready || !vaults.alive() || loadConfig().runs.find(x => x.id === r.id)?.enabled === false) continue; const at = n.toLocaleString('sv-SE'); if (planned[r.id] === at) continue; planned[r.id] = at; sync.claim(['run_' + r.id + '_' + at]).then(o => o.size ? null : scheduled(r)).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
 
 // ---------- tool calls from the app ----------
+// A message goes out from one computer only. If the repository does not answer, nothing goes out.
 async function callTool(server, tool, args) {
+  const key = config.sample || !config.sync?.mode ? '' : server === 'Send' && /^(email|invite|draft)$/.test(tool) && args?.item ? 'send_' + args.item : server === 'Slack' && tool === 'slack_send_message' ? 'slack_' + crypto.createHash('sha256').update(JSON.stringify([args?.channel_id, args?.message])).digest('hex').slice(0, 24) : ''; if (!key) return callNow(server, tool, args);
+  let other; try { other = await sync.claim([key]); } catch (e) { throw Object.assign(new Error(e.message), { code: 'refused' }); } if (other.size) throw Object.assign(new Error('Another computer with this vault sends this already, or sent it. Wait until its changes are here.'), { code: 'refused' });
+  try { return await callNow(server, tool, args); } catch (e) { if (['refused', 'not_connected', 'tool_error'].includes(e.code)) sync.release([key]).catch(() => { }); throw e; }
+}
+async function callNow(server, tool, args) {
   if (server === 'Runs') {
     if (tool === 'list_triggers') return { payload: { data: listRuns(), has_more: false } };
     if (tool === 'stop_trigger') return { payload: args.item ? { stopped: code.stop(String(args.item)) } : await stop(args.trigger_id) };
     if (tool === 'fire_trigger') return { payload: await fire(args.trigger_id, args.text || '', 'app') };
   }
   if (config.sample) { if (/^(Send|Slack)$/.test(server)) return { payload: server === 'Send' ? { id: 'sample', threadId: 'sample' } : '', content: [] }; throw Object.assign(new Error('The sample data uses no tools.'), { code: 'not_connected' }); }
-  const gone = { Send: tool === 'email' ? 'Gmail' : 'Google_Calendar', Slack: 'Slack' }[server], away = () => { if (gone && settings.isOff('claude_ai_' + gone)) throw Object.assign(new Error(gone.replace('_', ' ') + ' is disconnected. Connect it in Tools.'), { code: 'not_connected' }); };
+  const gone = { Send: tool === 'invite' ? 'Google_Calendar' : 'Gmail', Slack: 'Slack' }[server], away = () => { if (gone && settings.isOff('claude_ai_' + gone)) throw Object.assign(new Error(gone.replace('_', ' ') + ' is disconnected. Connect it in Tools.'), { code: 'not_connected' }); };
   if (server === 'Slack' && !SLACK.has(tool)) throw Object.assign(new Error('The app does not use this function of Slack.'), { code: 'refused' });
   if (server === 'Send') away();
+  if (server === 'Send' && tool === 'drafts') return { payload: await sender.drafts(args?.drafts) };
   if (server === 'Send') return sender.send(tool, args || {});
   const map = config.tools[server + '.' + tool] || config.tools[server];
   if (server === 'Slack' && !(map && settings.has(map.server) && !settings.isOff(map.server))) { away(); return sender.slack(tool, args || {}); } // no own Slack server: use the Claude account
@@ -260,22 +322,25 @@ export function start(port = +process.env.PORT || config.port || 4774) {
         if (req.method === 'PUT') { writeDoc(col, id, d); return send(res, 200, { ok: true }); }
         if (req.method === 'PATCH') { const old = rawDoc(col, id); if (old === undefined) return send(res, 404, { error: 'not-found' }); writeDoc(col, id, { ...old, ...d }); return send(res, 200, { ok: true }); }
       }
-      if (p === '/api/blob' && req.method === 'POST') { if (!vaults.alive()) throw vaults.gone(); const BLOBS = inData('blobs'), b = await body(req), id = crypto.createHash('sha256').update(b).digest('hex').slice(0, 32), type = String(req.headers['content-type'] || 'application/octet-stream'); fs.writeFileSync(path.join(BLOBS, id), b); fs.writeFileSync(path.join(BLOBS, id + '.type'), type); return send(res, 200, { id, url: '/_blob/' + id, contentType: type, size: b.length }); }
+      if (p === '/api/blob' && req.method === 'POST') { if (!vaults.alive()) throw vaults.gone(); const BLOBS = inData('blobs'), raw = await body(req), jpg = await jpeg(raw), b = jpg || raw, id = crypto.createHash('sha256').update(b).digest('hex').slice(0, 32), type = jpg ? 'image/jpeg' : String(req.headers['content-type'] || 'application/octet-stream'); fs.writeFileSync(path.join(BLOBS, id), b); fs.writeFileSync(path.join(BLOBS, id + '.type'), type); return send(res, 200, { id, url: '/_blob/' + id, contentType: type, size: b.length }); }
+      // A file in the vault that a card names. The card must exist and name exactly this path.
+      if (p.startsWith('/_file/')) { const id = p.slice(7), rel = u.searchParams.get('p') || '', x = /^[\w-]{1,80}$/.test(id) && !config.sample && vaults.alive() ? readDoc('items', id) : null, at = x && paths(x).includes(rel) ? inVault(vaults.folder(), rel) : ''; if (!at) return send(res, 404, 'This file is not in the vault any more.', 'text/plain');
+        const raw = await fs.promises.readFile(at), b = await jpeg(raw) || raw, h = b.toString('latin1', 0, 12), type = h.startsWith('%PDF-') ? 'application/pdf' : h.startsWith('\x89PNG') ? 'image/png' : h.startsWith('\xff\xd8\xff') ? 'image/jpeg' : h.startsWith('GIF8') ? 'image/gif' : h.startsWith('RIFF') && h.slice(8) === 'WEBP' ? 'image/webp' : ''; return send(res, 200, b, ...(SHOW.test(type) ? [type] : ['application/octet-stream', { 'content-disposition': 'attachment', 'content-security-policy': "sandbox; default-src 'none'" }])); }
       if (p.startsWith('/_blob/')) { const BLOBS = inData('blobs'), id = p.slice(7); if (!/^[\w-]+$/.test(id) || !fs.existsSync(path.join(BLOBS, id))) return send(res, 404, 'This file is not in the local copy.', 'text/plain'); let type = 'application/octet-stream'; try { type = fs.readFileSync(path.join(BLOBS, id + '.type'), 'utf8'); } catch { } const b = fs.readFileSync(path.join(BLOBS, id)), h = b.toString('latin1', 0, 8); type = h.startsWith('%PDF-') ? 'application/pdf' : h.startsWith('\x89PNG') ? 'image/png' : h.startsWith('\xff\xd8\xff') ? 'image/jpeg' : type.split(';')[0].trim().toLowerCase(); return send(res, 200, b, ...(SHOW.test(type) ? [type] : ['application/octet-stream', { 'content-disposition': 'attachment', 'content-security-policy': "sandbox; default-src 'none'" }])); }
       if (p === '/api/tool' && req.method === 'POST') { const { server: s, tool, args } = JSON.parse((await body(req)).toString('utf8')); if (s !== 'Runs' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can use a tool' }); try { return send(res, 200, await callTool(s, tool, args || {})); } catch (e) { return send(res, 200, { error: { code: e.code || 'unknown', message: e.message } }); } }
       if (p === '/api/tools') return send(res, 200, { servers: [{ server: 'Runs', tools: [{ name: 'fire_trigger' }, { name: 'stop_trigger' }, { name: 'list_triggers' }] }, ...[...new Set(Object.keys(config.tools).map(k => k.split('.')[0]))].map(s => ({ server: s, tools: [] }))] });
-      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'foki', version: VERSION, ready: !!config.ready, sample: !!config.sample, crm: settings.crm(), claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: vaults.folder(), vaultId: vaults.cur()?.id || '', vaults: vaults.all(), missing: !!vaults.cur() && !vaults.there(vaults.cur()), home: HOME, keys: config.keys || {}, pick: !!globalThis.fokiPick, currency: config.currency || 'EUR', repos: config.repos || [], vault: { sync: config.vaultSync !== false, auto: !!config.vaultAuto, ...vault.state(), ok: state.vault?.ok || '' }, runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
+      if (p === '/api/config') { config = loadConfig(); return send(res, 200, { app: 'foki', version: VERSION, ready: !!config.ready, sample: !!config.sample, crm: settings.crm(), claude: !!claudeCode() && fs.existsSync(findCommand(config.agent.command)) || !!claudeCode() && onPath(config.agent.command), model: config.agent.model, workspace: vaults.folder(), vaultId: vaults.cur()?.id || '', vaults: vaults.all(), missing: !!vaults.cur() && !vaults.there(vaults.cur()), home: HOME, keys: config.keys || {}, pick: !!globalThis.fokiPick, currency: config.currency || 'EUR', repos: config.repos || [], repo: sync.state(), vault: { sync: config.vaultSync !== false, auto: !!config.vaultAuto, ...vault.state(), ok: state.vault?.ok || '' }, runs: listRuns().map(r => ({ ...r, what: config.runs.find(x => x.id === r.id)?.what || '' })), me: config.me || {} }); }
       if (p.startsWith('/api/log/')) { const lr = lastRuns()[p.slice(9)]?.last_run; const lf = lr?.log && inData('logs', String(lr.log).split(/[\\/]/).pop()); return lf && fs.existsSync(lf) ? send(res, 200, fs.readFileSync(lf), 'text/plain; charset=utf-8') : send(res, 404, 'no log', 'text/plain'); }
       if (p.startsWith('/api/settings')) { // only the app itself, never another local page
         if (foreign) return send(res, 403, { error: 'only the app can change settings' });
-        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; const out = await settings.handle(req.method, p.slice(13) || '/', b); if (req.method === 'POST') { finder.changed(); vault.changed(); } return send(res, 200, out);
+        const b = req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}; if (/^\/phone(\/|$)/.test(p.slice(13))) return send(res, 200, await phone.handle(req.method, p.slice(19), b)); if (/^\/sync(\/|$)/.test(p.slice(13))) return send(res, 200, await syncApi(req.method, p.slice(18), b)); const out = await settings.handle(req.method, p.slice(13) || '/', b); if (req.method === 'POST') { finder.changed(); vault.changed(); } return send(res, 200, out);
       }
       if (p === '/oauth/callback') { let t = 'You are signed in', m = 'You can close this window.'; try { await settings.signedIn(u.searchParams); } catch (e) { t = 'The sign-in did not work'; m = e.message; } const esc = x => String(x).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); return send(res, 200, `<!DOCTYPE html><meta charset="utf-8"><title>${t}</title><style>:root{color-scheme:light dark}body{font:15px/1.5 -apple-system,system-ui,sans-serif;display:grid;place-content:center;height:90vh;text-align:center}h1{font-size:22px;margin:0}</style><h1>${t}</h1><p>${esc(m)}</p>`, 'text/html; charset=utf-8'); }
       const f = path.join(ROOT, 'app', p === '/' ? 'index.html' : p); if (!f.startsWith(path.join(ROOT, 'app')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return send(res, 404, 'not found', 'text/plain');
       return send(res, 200, await fsp.readFile(f), TYPES[path.extname(f)] || 'application/octet-stream');
     } catch (e) { send(res, e.status || 500, { error: e.message }); }
   });
-  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; serve.port(PORT); vault.changed(); console.log('Foki runs at http://localhost:' + server.address().port); r(server); }));
+  return new Promise((r, no) => server.on('error', no).listen(port, '127.0.0.1', () => { PORT = server.address().port; serve.port(PORT); vault.changed(); phone.listen(); console.log('Foki runs at http://localhost:' + server.address().port); r(server); }));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await start(); if (process.argv.includes('--open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open', process.platform === 'win32' ? ['/c', 'start', 'http://localhost:' + s.address().port] : ['http://localhost:' + s.address().port], { stdio: 'ignore', detached: true }).on('error', () => { });

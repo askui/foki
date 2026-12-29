@@ -5,7 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { HOME, env, writePrivate, setKeysDir } from './store.mjs';
 
 const bad = (m, status = 400) => Object.assign(new Error(m), { status });
-const CONFIG = env('CONFIG') || path.join(HOME, 'config.json'), IN_VAULT = ['name', 'me', 'currency', 'keys', 'runs', 'vaultSync'], IN_APP = ['port', 'quickKey', 'models', 'agent', 'serve', 'ready', 'sample', 'vaults', 'vault'];
+const CONFIG = env('CONFIG') || path.join(HOME, 'config.json'), IN_VAULT = ['name', 'me', 'currency', 'keys', 'runs', 'vaultSync'], OWN_ME = ['me', 'keys'], ofAll = IN_VAULT.filter(k => !OWN_ME.includes(k)), IN_APP = ['port', 'quickKey', 'models', 'agent', 'serve', 'ready', 'sample', 'vaults', 'vault'];
 const pick = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => keys.includes(k))), omit = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 const soft = f => { try { const d = JSON.parse(fs.readFileSync(f, 'utf8')); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; } catch { return {}; } };
 const strict = f => { if (!fs.existsSync(f)) return {}; try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { throw bad(path.basename(f) + ' is not valid JSON. Correct the file first: ' + f); } };
@@ -18,15 +18,15 @@ export function makeVaults({ root }) {
   const base = () => soft(path.join(root, 'config.default.json')), app = () => soft(CONFIG);
   const list = (a = app()) => (Array.isArray(a.vaults) ? a.vaults : []).filter(v => v?.id && v.path), cur = (a = app()) => list(a).find(v => v.id === a.vault) || null;
   const here = id => path.join(HOME, 'vaults', String(id || 'none').replace(/[^\w-]/g, '')), dataOf = v => path.join(v.path, '.foki'), setFile = v => path.join(dataOf(v), 'settings.json');
-  const own = (read = soft) => { const a = read(CONFIG), v = cur(a), l = read(path.join(here(v?.id), 'config.json')); return { ...a, ...l, ...(v ? pick(read(setFile(v)), IN_VAULT) : {}) }; };
+  const own = (read = soft) => { const a = read(CONFIG), v = cur(a), l = read(path.join(here(v?.id), 'config.json')); return { ...a, ...l, ...(v ? pick(read(setFile(v)), l.shared ? ofAll : IN_VAULT) : {}) }; };
   const there = v => !!v && isDir(v.path), alive = () => app().sample ? true : there(cur());
   const gone = () => { const v = cur(); return bad(v ? 'The folder of your vault is not there: ' + v.path : 'Choose a vault first.', 409); };
 
   // Each setting goes into its own place: the vault, this computer for this vault, or this computer for all vaults.
   function save(fn) {
-    const c = own(strict), v = cur(); fn(c); const inVault = pick(c, IN_VAULT); if (inVault.runs) inVault.runs = inVault.runs.map(kept); if (v && !there(v)) throw gone();
+    const c = own(strict), v = cur(); fn(c); const inVault = { ...pick(c, c.shared ? ofAll : IN_VAULT), ...(v && c.shared ? pick(strict(setFile(v)), OWN_ME) : {}) }; /* more than one person uses a shared vault, so name and shortcuts stay on this computer */ if (inVault.runs) inVault.runs = inVault.runs.map(kept); if (v && !there(v)) throw gone();
     if (v) { fs.mkdirSync(dataOf(v), { recursive: true }); put(setFile(v), inVault); }
-    put(path.join(here(v?.id), 'config.json'), { ...omit(c, [...IN_APP, ...IN_VAULT]), ...(v ? {} : inVault) }); put(CONFIG, pick(c, IN_APP));
+    put(path.join(here(v?.id), 'config.json'), { ...omit(c, [...IN_APP, ...IN_VAULT]), ...(v ? c.shared ? pick(c, OWN_ME) : {} : inVault) }); put(CONFIG, pick(c, IN_APP));
   }
   const promptFile = r => /^own-/.test(r.id) ? path.join(cur() ? dataOf(cur()) : here(), 'prompts', r.id + '.md') : [path.join(HOME, 'prompts', path.basename(r.prompt)), path.resolve(root, r.prompt)].find(f => fs.existsSync(f)) || path.resolve(root, r.prompt);
   // A run starts itself only if the person set its time and its text on this computer. An agent, another computer or a vault from another person cannot do that.
@@ -47,17 +47,18 @@ export function makeVaults({ root }) {
   }
   const nameOf = v => String(soft(setFile(v)).name || '').trim() || path.basename(v.path);
   // Git must never get the logs and the numbers about single people. An older vault gets the missing lines.
-  function ignore(d) { const g = path.join(d, '.foki', '.gitignore'); let t = ''; try { t = fs.readFileSync(g, 'utf8'); } catch { } const L = t.split(/\r?\n/).map(x => x.trim()), add = ['logs/', 'state.json', '*.tmp', 'db/meta/private.json'].filter(x => !L.includes(x)); if (add.length) fs.writeFileSync(g, (t && !t.endsWith('\n') ? t + '\n' : t) + add.join('\n') + '\n'); }
+  function ignore(d) { const g = path.join(d, '.foki', '.gitignore'); let t = ''; try { t = fs.readFileSync(g, 'utf8'); } catch { } const L = t.split(/\r?\n/).map(x => x.trim()), add = ['logs/', 'phone/', 'state.json', 'sync.json', '*.tmp', 'db/meta/private.json'].filter(x => !L.includes(x)); if (add.length) fs.writeFileSync(g, (t && !t.endsWith('\n') ? t + '\n' : t) + add.join('\n') + '\n'); }
   // Makes the folder ready. A new or empty folder gets a copy of the starter vault. A folder with files gets only .foki/.
   function prepare(d) {
     try { fs.mkdirSync(d, { recursive: true }); if (empty(d)) fs.cpSync(path.join(root, 'vault'), d, { recursive: true }); const f = path.join(d, '.foki'); for (const s of ['db', 'blobs', 'logs', 'prompts']) fs.mkdirSync(path.join(f, s), { recursive: true }); ignore(d); }
     catch (e) { throw bad('The app cannot write in this folder: ' + e.message); }
   }
-  function add(p) {
+  // `shared`: the vault comes from a repository, so the name of the person is not the one in the vault.
+  function add(p, shared) {
     const d = check(p), old = list().find(v => real(v.path) === real(d)); if (old) return old.id; if (!isDir(d)) throw bad('This folder does not exist: ' + d);
-    prepare(d); const id = crypto.randomUUID().slice(0, 8), was = own(), first = !list().length, v = { id, path: d }, f = setFile(v), s = soft(f);
+    const was = own(); prepare(d); const id = crypto.randomUUID().slice(0, 8), first = !list().length, v = { id, path: d }, f = setFile(v), s = soft(f);
     if (first && isDir(here())) { fs.renameSync(here(), here(id)); const c = path.join(here(id), 'config.json'); put(c, omit(soft(c), IN_VAULT)); } // tools that the person connected before the first vault
-    put(f, { ...pick(was, ['me', 'currency', 'keys']), ...pick(s, IN_VAULT) }); const lc = path.join(here(id), 'config.json'); put(lc, { vaultAuto: true, ...soft(lc) });
+    if (!shared || !fs.existsSync(f)) put(f, { ...pick(was, ['me', 'currency', 'keys']), ...pick(s, IN_VAULT) }); const lc = path.join(here(id), 'config.json'); put(lc, { vaultAuto: !shared, ...soft(lc), ...(shared ? { shared: true, ...pick(was, OWN_ME) } : {}) });
     put(CONFIG, { ...strict(CONFIG), vaults: [...list(), v] }); return id;
   }
   function create(name, parent) {
@@ -94,7 +95,7 @@ export function makeVaults({ root }) {
     return d;
   }
 
-  return { load, save, own, cur, list, there, alive, gone, here, home: d => here(cur()?.id), started, promptFile, add, create, use, move, forget, found, migrate, nameOf, prepare, keys: () => setKeysDir(here(cur()?.id)),
+  return { check, load, save, own, cur, list, there, alive, gone, here, home: d => here(cur()?.id), started, promptFile, add, create, use, move, forget, found, migrate, nameOf, prepare, keys: () => setKeysDir(here(cur()?.id)),
     // The folder of all data now. The sample data never goes into a vault.
     data: () => app().sample ? path.join(HOME, 'sample') : cur() ? dataOf(cur()) : path.join(here(), 'data'), folder: () => cur()?.path || '',
     all: () => { const c = cur(); return list().map(v => ({ id: v.id, name: nameOf(v), path: v.path, show: show(v.path), there: there(v), open: v.id === c?.id })); } };

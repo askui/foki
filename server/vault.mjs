@@ -2,6 +2,8 @@
 // It never touches another file, and it never deletes one. Below END in each file, the person can write. That text stays.
 import fs from 'node:fs'; import path from 'node:path';
 export const END = '%% Foki writes the text above this line. Write your own notes below it. %%';
+// Two texts of one note: the part that the app writes comes from `t`, the part of the person stays in `s`. So this part is never a conflict.
+export function sameHead(s, t) { const i = s.indexOf(END), j = t.indexOf(END); if (i >= 0 && j >= 0) return t.slice(0, j) + s.slice(i); const a = s.indexOf(A), z = s.indexOf(Z, a), b = t.indexOf(A), y = t.indexOf(Z, b); return a >= 0 && z > a && b >= 0 && y > b ? s.slice(0, a) + t.slice(b, y) + s.slice(z) : s; }
 const A = '<!-- foki:start. Foki writes this part. -->', Z = '<!-- foki:end -->', OLD = /^Write two or three sentences here: .*$/m; // the line of the vault before version 1.4
 const one = v => (typeof v === 'object' && v ? '' : String(v ?? '')).replace(/\s+/g, ' ').trim(), cell = v => one(v).replace(/\|/g, '\\|'), safe = s => one(s).replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 80);
 const arr = v => Array.isArray(v) ? v.filter(x => x != null) : [], day = v => /^\d{4}-\d\d-\d\d/.test(String(v || '')) ? String(v).slice(0, 10) : '', first = v => { const t = one(v); return t.length > 180 ? t.slice(0, 177) + '...' : t; };

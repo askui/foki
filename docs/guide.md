@@ -39,6 +39,18 @@ Foki has no fixed idea of how a company works. An agent learns it, and you decid
 
 The suggestions get better with each connected tool. Without a tool, it uses your website and your answers only. You can write everything yourself on the same page.
 
+## Files for an agent
+
+An agent often needs a picture, a document or a folder to do its work well.
+
+- **On a card:** press "+" beside the note, or the folder. You can also drop files and folders on the card, or paste a picture into the note. Then press "Something is wrong", "Ask for changes" or "Approve". The agent reads your files first.
+- **On a new task:** do the same in the field at the bottom.
+- One card takes up to 100 files, each up to 32 MB. Foki stores a copy in your vault. Hidden files in a folder stay out.
+- A HEIC photo of an iPhone becomes a JPEG copy on a Mac, so that you and the agent can see it.
+- Files that you add to a card never go out with an email. If you want to send one, write it in the note.
+- A card that changes a repository takes no files.
+- With Claude Code, agents see pictures and PDF files. An agent of a model with an API key reads only text files.
+
 ## Tools
 
 Open Settings, "Tools". The page has two lists: the connected tools and the tools to explore.
@@ -69,6 +81,8 @@ An agent can change files in a repository on GitHub, for example a text on your 
 
 ## Your list
 
+The field at the bottom always makes a new task. On Decide it is closed while a card shows: press "New task" to open it. For the card itself, use the note on the card.
+
 Write a task in the field at the bottom and choose "I do it". Foki reads the day, the deadline and more from your words, in English and in German. Above the field you see what it understood. Press a part to keep it as normal text.
 
 | You write | Foki makes |
@@ -78,16 +92,26 @@ Write a task in the field at the bottom and choose "I do it". Foki reads the day
 | Pay the rent every month on the 1st | A task that comes again |
 | Read the report this evening | Today, in the part "This evening" |
 | Learn to sail someday | A task in "Someday", out of the way |
-| Shopping: milk, bread, eggs | A task with 3 steps |
+| Shopping: milk, bread, eggs | A task with 3 subtasks |
 | Print the poster #marketing +Fair | A tag and a project |
 
 ![The list with the parts Today, Any time, Upcoming and Someday](list.png)
 
-- The list shows Today, This evening, Any time, Upcoming and Someday. A part shows only if it has a task. The number in the sidebar counts only work that you can do now.
+- The list shows High priority, Today, This evening, Any time, Upcoming and Someday. A task with a high priority for a later day stays in Upcoming until its day. A part shows only if it has a task. The number in the sidebar counts only work that you can do now.
+- **Drag a task** with the mouse to give it another place. In another part, it also gets the day or the priority of that part. While you drag, the bottom of the page shows Today, This evening, Tomorrow, Any time and Someday. Escape stops the drag. A new task shows at the top of its part.
 - A task with a deadline comes to Today on the day of its deadline.
-- Open a task to see its details: notes, day, deadline, repeat, steps, tags and project. Foki saves each change at once.
+- Open a task to see its details: notes, priority, day, deadline, repeat, subtasks, tags and project. Foki saves each change at once.
+- "Delete" takes a task off the list. It stays under Results, "Filed and older", and "Put it back" opens it again.
 - "Done" on a repeated task makes the next one. "Undo" takes both back.
 - Reminders work while Foki is open.
+
+## Cards that belong together
+
+An agent sometimes finishes one task and prepares the next step as a new card. Foki links the two:
+
+- The new card says "Follows from your task" and has a link to the first one. The finished task leaves Decide, because the new card is its next step. You find it in the List under Results, "Filed and older".
+- A card that comes back says why: "Result" with the day of your approval, "Version 2" with the change that you asked for, or "Not finished" if the agent needs you.
+- If one task leads to several cards, each card has the same link.
 
 ## Objectives and key results
 
@@ -146,15 +170,50 @@ Open a task and press a name. The app sends a Slack message in your name after 1
 
 "Add a person" finds a colleague in your Slack by name. Without a connection to Slack, you can write the member ID.
 
-"Later" on Decide moves a card to the next workday. The key L does the same. The key G opens the list of people.
+Swipe a card up to see it later. It comes back on the next workday at 08:00. The button "Later" and the key L do the same. The message has "Undo" and "Another time". A long card scrolls first: swipe up again at the end of its text. All cards for later are in Activity, Later. The key G opens the list of people.
 
 ## Waiting
 
 Activity, "Waiting" shows what waits for another person.
 
+Below each entry you see its tasks and cards, with their state. A black dot means that something is still going on, for example an agent works on it or a draft waits for you. Press a line to open the task.
+
+If the app made a draft in Gmail, it asks Gmail every 10 minutes what happened with it. If you schedule the draft in Gmail, the line shows when it goes out. If you send it, the line shows that too. The app only reads this. It works with the Gmail connection of your Claude account.
+
 - **Open** goes to the document or the email.
 - **Remind** starts an agent that writes an email. It comes to Decide. You read it and send it.
 - **Stop waiting** hides the entry. You can show hidden entries again.
+
+## Foki on your iPhone
+
+The app shows your open cards, your tasks, your main numbers and your goals. You swipe cards, write tasks and get reminders. Agents, tools and settings stay on the computer.
+
+**Install it.** You need a Mac with Xcode, because the app is not in the App Store.
+
+1. Open `ios/Foki.xcodeproj` in Xcode.
+2. In Xcode, Settings, Accounts, sign in with your Apple account.
+3. Select the target "Foki", then "Signing & Capabilities", and choose your team. If Xcode says that the bundle identifier is not available, write your own one.
+4. Connect the iPhone with a cable, choose it at the top and press Run. On the phone, turn on the developer mode if iOS asks for it.
+
+With a free Apple account the app stops after 7 days. Then press Run again. With the Apple Developer Program it works for one year.
+
+**Connect it.** In Foki on the computer, open Settings, General, and press "Connect a phone". Scan the code with the app. Allow "Local Network" on the phone. If macOS asks about incoming connections for Foki, allow them.
+
+- **Same network:** the phone talks to your computer directly and encrypted, in the same private network. All other devices stay blocked.
+- **Offline:** the phone keeps a copy. You can decide, write tasks, change them, finish or delete them, link them to a goal, and enter the number of a goal. The changes wait on the phone.
+- **To do:** the same parts as on the computer. Press a task: it opens in its place in the list. There you change its title, note, subtasks, day, priority and deadline. Press beside it or "Done" to close it. Hold a task and drag it to give it another place. While you drag, the bottom shows High, Today, Evening, Tomorrow, Any time and Someday: drop the task there to move it, also into a part that is empty. It saves by itself. Swipe a task left to delete it, right to give it a high priority. "Undo" shows at the top for 6 seconds.
+- **Decide:** swipe right to approve, left to reject and up for later. A card for later comes back on the next workday.
+- **Files:** a card shows its PDF files, pictures and other documents. Press one to read all pages or to share it. A file can have up to 20 MB, or 8 MB over iCloud. Files in a folder with "confidential" in its name open only on the computer. The phone deletes a file after its card is closed.
+- **New task:** press "+" at the top right on each page, also on Decide. Write the title and the notes, and choose the day, the deadline, the goal and who does it.
+- **Clients and deals:** both are at the top of Numbers. Clients come from the accounts of the page Numbers, and deals show if a CRM is connected. Press one to see its details, or to give an agent a task about it.
+- **Runs:** open More and press "Start". The run works on your computer. If your computer is away for more than an hour, it does not start.
+- **Notifications:** one time each day, the phone shows your open tasks for the day. A task with a time has its own notification. You set the time in More, or turn it off. The phone plans them itself for 7 days, so open the app at least one time each week. It cannot tell you about a new card while the app is closed.
+- **On the go, over iCloud:** in the app, open More and turn on "Sync over iCloud". Choose your vault, if it is in iCloud Drive, or choose "iCloud Drive" itself. Press "Open". Then open the app one time in the same Wi-Fi as your computer. From then on, the phone and the computer leave encrypted files there: in a vault in the hidden folder `.foki/phone`, else in a folder "Foki". Only these two can read them. Your computer must be on, with Foki open, to take the changes. If it is off, they wait. macOS can ask if Foki may use iCloud Drive: allow it.
+- **Goals:** press a key result to see its progress, its source and the work for it.
+- **Changed cards:** if a card changed on the computer in the meantime, your decision does not count and the card comes back.
+- **Messages:** a card that sends an email, an invite or a Slack message needs the button on the computer. For an email, the phone has "Draft in Gmail": an agent makes the draft, and you send it in Gmail.
+- **Numbers:** a short list for each part of the page Numbers. Press a number to see its source. Numbers about single people stay on the computer.
+- **A lost phone:** press "Remove" in Settings, General. The phone gets nothing from then on. The copy on it stays encrypted while the phone is locked, and the app deletes it at the next contact.
 
 ## Changes and drafts
 
@@ -176,10 +235,51 @@ A vault is a folder with notes. It holds all data of Foki, so there is no second
 - **Turn it off:** Settings, General, "This vault" has one switch for these notes and one for the agent. To start the agent at once, use "Fill the vault" in Settings, Runs.
 - **Your own folders:** you can rename, add or delete folders. Then change the table in `CLAUDE.md`.
 - **Tables:** the files in `views/` need Obsidian 1.9 or newer. You need no plugin.
-- **Backup:** you can make the folder a private Git repository. An agent can then commit its changes. Logs, the state of the runs and private numbers in `.foki/` are not part of it. Do not make this repository public.
+- **Backup:** a private Git repository keeps all versions of the vault. See "Share a vault".
 
 **A folder from an older version:** the app adds only the folder `foki/` to a folder with files. If your `CLAUDE.md` still has the first sentence of the starter vault, the app fills it. To get the new vault, copy the parts that you want from [`vault/`](../vault) into your folder. Keep your own `CLAUDE.md`, `autonomy.md` and `preferences.md`.
 
+
+## Share a vault
+
+You can use one vault with colleagues, or on two computers of your own. A private Git repository, for example on GitHub, holds the shared version. Each person has a full copy of the vault on their computer.
+
+1. Install `git` (2.40 or newer) and the GitHub command line `gh`. Run `gh auth login` in a terminal. Foki uses this sign-in and stores no key.
+2. Make an empty, private repository.
+3. Open Settings, General, "Share this vault". Write `owner/name` and choose how you share.
+4. Your colleague opens Foki and presses the name of the vault, "From a repository".
+
+If your vault folder is a clone of a repository already, Foki finds it. You then only choose how you share.
+
+| Way | What happens |
+|---|---|
+| Automatically | Foki shares each change some seconds after you or an agent stop writing. Changes of others come about each minute |
+| By hand | You see the changed files, write a message and press "Share". Changes of others still come by themselves |
+
+What Foki does when two people work at the same time:
+
+- **Different fields of one task, or different places in one note:** both changes stay. You do nothing.
+- **The same text:** the vault gets the version of the others. The sidebar shows "1 text with 2 versions". You see both and choose one. For a note, you can also keep both.
+- **Two decisions on one card:** a finished card stays finished, and a "no" is stronger than a "yes". Foki shows you both.
+- **Two new tasks with the same number:** both stay. One gets a new number, and the links to it change too.
+- **One person deletes a task and the other one changes it:** the task stays.
+- **Two people approve the same card or send the same message:** one computer does it. Without a connection to the repository, no agent starts on a card and no message goes out.
+- **No connection:** you can work on. Your changes wait on your computer.
+
+Foki stops and tells you why, if:
+
+- another program started a merge and did not finish it
+- 25 files or more are missing and nobody said that this is right
+- somebody replaced the history of the repository
+- the repository is public
+
+What stays on your computer: private cards and their files, numbers about single people, logs, `.env` files, key files, and each file with a text that looks like a key. The dialog lists these files with the reason.
+
+Limits:
+
+- All people with access to the repository can read all other parts of the vault, also older versions of a text. A card that you make private later stays in the older versions.
+- A task has no owner yet. All people see the same list.
+- A vault can be in iCloud Drive or Dropbox and in a repository at the same time, if the Git data is outside the drive. Foki offers "Move the Git data" for such a folder. It moves the content of `.git` to `~/.foki/git`, and the notes stay. After that, share this vault only from this computer. On another computer with the same drive, Foki shows that the Git data is not there and changes nothing. A colleague opens the vault from the repository, not from your drive.
 
 ## Shortcuts
 
@@ -190,6 +290,7 @@ Open Settings, General. Press the button of a shortcut and then press your keys.
 | Quick entry, from each app | Control, Option, Space (Control, Alt, Space on Windows) |
 | Search | Command K (Control K on Windows and Linux) |
 | Write what you need | N |
+| New task, on the page List | Space |
 | Approve, reject | Arrow right, arrow left |
 | Accept the card | Enter, also from the note. This key is fixed. Shift and Enter makes a new line |
 | Card before, next card | Arrow up, arrow down |
