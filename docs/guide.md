@@ -12,6 +12,7 @@
 - [Numbers](#numbers)
 - [Give work to a person](#give-work-to-a-person)
 - [Waiting](#waiting)
+- [Tests with AskUI Desktop](#tests-with-askui-desktop)
 - [Foki on your iPhone](#foki-on-your-iphone)
 - [Changes and drafts](#changes-and-drafts)
 - [The vault](#the-vault)
@@ -67,6 +68,7 @@ An agent often needs a picture, a document or a folder to do its work well.
 Open Settings, "Tools". The page has two lists: the connected tools and the tools to explore.
 
 - **Connect:** press "Connect". Most services, for example Notion, Linear, Sentry or PostHog, open their sign-in page. GitHub needs a personal access token.
+- **Connect for agents:** the PostHog connection of a Claude account has one function for everything, also for changes. Agents cannot use it. This button adds a sign-in that only reads.
 - **Services without a direct sign-in,** for example Gmail, Slack or HubSpot: the app shows the possible ways. You can use Zapier, a Claude account or your own OAuth client.
 - **Your own MCP server:** paste an address, a command or a JSON configuration.
 - **Choose what agents can do:** open a tool. One switch turns on reading, one turns on changes, and one turns on deleting and sharing. You can also choose single functions.
@@ -171,6 +173,8 @@ To change the instructions of a run of the app, copy its file from `prompts/` to
 
 Press a number to see what is behind it: the change over time, the calculation, the source and the day of the value. A button opens the tool or the note that it comes from. "Ask an agent about it" writes the question into the field at the bottom.
 
+If a chart has no value for a week that is over, the page says it and offers "Refresh the numbers". If agents have no way to read the tool behind it, the page offers to connect it. The daily run gets the same list, and its brief names each number that stays old.
+
 If a tool for payments is connected, for example Stripe, the tab "Customers" lists each account: who pays, who is on trial, and in how many days the trial ends. Press an account to see its plan, its last payment and the source. The daily run updates the list.
 
 ![The tab Customers with the accounts](customers.png)
@@ -196,6 +200,23 @@ If the app made a draft in Gmail, it asks Gmail every 10 minutes what happened w
 - **Open** goes to the document or the email.
 - **Remind** starts an agent that writes an email. It comes to Decide. You read it and send it.
 - **Stop waiting** hides the entry. You can show hidden entries again.
+
+## Tests with AskUI Desktop
+
+[AskUI Desktop](https://www.askui.com) tests a website or an app like a person: an agent looks at the screen and uses the mouse. Foki can show the results.
+
+1. In AskUI Desktop, open Settings, "CLI & MCP", and turn on MCP.
+2. In Foki, open Settings, "Tools", and press "Connect" at AskUI Desktop. Foki shows this entry on a Mac with AskUI Desktop. On other systems, add your own MCP server with the command `askui` and the argument `mcp`.
+3. Open Activity, "Tests". The tab is there after the connection.
+
+The tab shows the last run of each test plan. Tests that did not pass are on top. The small bars are the last runs of a test, and red means "failed".
+
+- **Run now** starts a test plan. You have 10 seconds for "Undo".
+- **Press a test** to read what happened. If it did not pass, an agent can look at it, or you put it on your list.
+- **A fixed time:** make a trigger in AskUI Desktop. AskUI Desktop starts the tests, not Foki. It must be open at this time.
+- **The daily run** gets the tests that did not pass, and proposes the repair as a card.
+
+Agents in Foki only read the tests. They cannot start a run and cannot change a test, because a run can use the whole computer. Foki reads the results from the AskUI project and does not copy them into your vault.
 
 ## Foki on your iPhone
 
@@ -283,7 +304,7 @@ What Foki does when two people work at the same time:
 
 Foki stops and tells you why, if:
 
-- another program started a merge and did not finish it
+- another program started a merge and did not finish it. Press "Finish it": your later changes stay, and Foki shows you both versions of each text
 - 25 files or more are missing and nobody said that this is right
 - somebody replaced the history of the repository
 - the repository is public

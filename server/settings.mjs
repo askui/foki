@@ -35,7 +35,9 @@ const OPEN_WRITE = new Set(['execute_write', 'execute_destructive', 'stripe_api_
   // these change a branch at once, and a branch can be a live website. The app opens a pull request itself, see code.mjs.
   'push_files', 'create_or_update_file', 'delete_file', 'update_ref', 'create_commit_on_branch',
   // one function for everything
-  'exec', 'exec_command']);
+  'exec', 'exec_command',
+  // AskUI Desktop: a run can use the whole computer, and a test, a device or a tool decides what a run does. Agents only read the results.
+  'start_run', 'save_document', 'move_document', 'remove_entry', 'save_plan', 'save_device', 'remove_device', 'start_device_setup', 'save_mcp_server', 'remove_mcp_server', 'set_store_tool', 'set_project_setting', 'start_forge', 'answer_forge', 'save_forge_result', 'start_dreaming_pass', 'decide_dreaming_proposal', 'start_management_report', 'start_run_report_export', 'update_skills']);
 // Only a person merges code.
 const MERGES = /(^|_)(merge|automerge|auto_merge)(_|$)/, CODE = /(^|_)(pull|pulls|pr|prs|mr|branch|branches|automerge|auto_merge|upstream)(_|$)/;
 // What a function can do, for the list in the app. people: it can reach other people or give access. delete: it removes data. credits: it can cost credits.
@@ -79,6 +81,9 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
   // ---------- tools of the Claude account ----------
   // Is a CRM connected in this vault? The page "Deals" shows only then. A tool of the Claude account counts if agents can use it here.
   const crm = () => [...Object.entries(servers()), ...Object.keys(getConfig().allowedTools || {}).filter(k => isClaude(k)).map(k => [k, null])].some(([k, d]) => !isOff(k) && (/^(zero|hubspot|salesforce|pipedrive|attio|close)([ _-]|$)|crm/i.test(k.replace(/^claude_ai_/, '')) || /(^|\.)(zero\.inc|hubspot\.com|salesforce\.com|pipedrive\.com|attio\.com|close\.com)$/i.test((() => { try { return new URL(d.url).hostname; } catch { return ''; } })())));
+  // AskUI Desktop has its MCP server in the app itself. askuiApp: its program on this computer. askui: the key of the connection.
+  const askuiApp = () => ['/Applications', path.join(os.homedir(), 'Applications')].map(d => path.join(d, 'AskUI Desktop.app/Contents/MacOS/askui')).find(f => process.platform === 'darwin' && fs.existsSync(f)) || '';
+  const askui = () => Object.entries(servers()).find(([k, d]) => !isOff(k) && /(^|[\\/])askui(\.exe)?$/i.test(d.command || '') && (d.args || []).includes('mcp'))?.[0] || '';
   const isClaude = k => /^claude_ai_/.test(k); let account = { state: 'idle', servers: [] }, asking = null;
   const checkClaude = () => asking ??= (async () => {
     const c = claude(); if (!c) { account = { state: 'none', servers: [] }; return; } account = { ...account, state: 'loading' };
@@ -184,7 +189,7 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
       save(c => { const l = c.runs || all; c.runs = old ? l.map(r => r.id === id ? e : r) : [...l, e]; }); vaults.started(id); reload(); return { id };
     },
     'POST /runs/remove': b => { const f = ownRun(b.id), all = runs(); save(c => { c.runs = (c.runs || all).filter(r => r.id !== b.id); }); try { fs.unlinkSync(f); } catch { } return { ok: true }; },
-    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, crm: crm(), serve: serving(), quick: { key: c.quickKey ?? 'Control+Alt+Space', on: globalThis.fokiQuick ? globalThis.fokiQuick.on : null }, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
+    'GET /': () => { const c = getConfig(); return { models: models().map(m => ({ ...m, hasKey: !!keyOf(m.id) })), builtin: BUILTIN, defaultModel: c.agent.model, act: !!c.agentsAct, crm: crm(), tests: !!askui(), askui: askuiApp(), serve: serving(), quick: { key: c.quickKey ?? 'Control+Alt+Space', on: globalThis.fokiQuick ? globalThis.fokiQuick.on : null }, runs: runs().map(r => ({ id: r.id, name: r.name, model: r.model || '' })), servers: Object.entries(servers()).map(([k, d]) => mask(k, d)), slack: c.tools?.Slack?.server || '', claude: { ...account, servers: account.servers.map(x => ({ ...x, allowed: policy(x.key), used: !isOff(x.key) && c.allowedTools?.[x.key] !== undefined })) } }; },
     'POST /claude/check': async () => { await checkClaude(); actAll(); return { ok: account.state !== 'error', error: account.error }; },
     'POST /model/list': async b => { const { m, key } = draft(b), r = await api(m, key, '/models' + (m.format === 'anthropic' ? '?limit=100' : '')); return { models: (r.data || r.models || []).map(x => ({ id: String(x.id || x.name || ''), name: x.display_name || '' })).filter(x => x.id) }; },
     'POST /model/test': test,
@@ -245,7 +250,7 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
       await Promise.all(wait); const pick = (key, name, l) => { const ok = policy(key); return { key, name, tools: l.filter(t => ok.includes(t.name)).map(t => ({ name: t.name, description: t.description, readOnly: t.readOnly, inputSchema: schemas.get(key)?.[t.name] })) }; };
       return [...Object.keys(servers()).filter(k => !isOff(k)).map(k => pick(k, k, status.get(k)?.tools || [])), ...account.servers.filter(s => s.state === 'on' && !isOff(s.key)).map(s => pick(s.key, s.name, s.tools))].filter(s => s.tools.length);
     },
-    crm,
+    crm, askui,
     handle(method, p, body) { const f = Object.hasOwn(routes, method + ' ' + p) && routes[method + ' ' + p]; if (!f) throw bad('not found', 404); return f(body || {}); },
     async signedIn(q) { // the browser comes back from the sign-in page of a server
       const st = q.get('state'), hit = st && Object.entries(readKeys().oauth || {}).find(([, o]) => o.state === st), def = hit && servers()[hit[0]];
@@ -269,6 +274,8 @@ export function makeSettings({ vaults, getConfig, reload, mcpFile, runs, callbac
       for (const [k, t] of Object.entries(allTools())) l[k] = [...new Set([...(l[k] || []), ...t.map(x => x.name).filter(locked)])];
       return ['mcp__foki', ...(c.toolsOff || []).concat(unknown).map(n), ...Object.entries(l).filter(([k]) => !isOff(k)).flatMap(([k, t]) => t.map(x => n(k) + '__' + x))];
     },
+    // Connected tools of the Claude account without one function that an agent can use, for example a tool with one function for everything
+    closed: async () => { if (claude() && account.state === 'idle') await checkClaude().catch(() => { }); return claude() ? account.servers.filter(x => x.state === 'on' && x.tools.length && !isOff(x.key) && x.tools.every(t => t.locked) && !Object.keys(servers()).some(k => !isOff(k) && k.toLowerCase().replace(/[^a-z0-9]/g, '') === x.name.toLowerCase().replace(/[^a-z0-9]/g, ''))).map(x => x.name) : []; },
     async forRun() {
       const s = structuredClone(servers()); for (const k of Object.keys(s)) if (isOff(k)) delete s[k];
       await Promise.all(Object.entries(s).map(async ([k, d]) => { if (d.url && !d.type) d.type = 'http'; if (!d.url || !readKeys().oauth?.[k]?.tokens) return; const c = clients.get(k); await Promise.race([c ? listTools(c) : open(k, false), /* this renews the sign-in */ new Promise(r => setTimeout(r, 15000))]).catch(() => { }); const t = readKeys().oauth?.[k]; if (t?.url === d.url && t.tokens?.access_token) d.headers = { ...(d.headers || {}), Authorization: 'Bearer ' + t.tokens.access_token }; }));
