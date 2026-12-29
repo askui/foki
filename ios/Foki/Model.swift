@@ -108,6 +108,12 @@ import UIKit
         guard j.move(to: d.part, day: d.day) else { message = "The deadline is today or over. Change the deadline first."; return }
         if j != d.entry.job { set(d.entry) { $0 = j }; moved = saved.sort(d.ids) } else { _ = saved.sort(d.ids) }; write()
     }
+    /// The person dropped the task on a target at the bottom: it goes to the top of that part.
+    func put(_ id: String, _ k: Part.Kind, _ day: String = "") {
+        let parts = saved.parts(); guard let e = parts.flatMap(\.list).first(where: { $0.id == id }) else { return }; var j = e.job
+        guard j.move(to: k, day: day) else { message = "The deadline is today or over. Change the deadline first."; return }; guard j != e.job else { return }
+        set(e) { $0 = j }; moved = saved.sort([id] + (parts.first { $0.id == k }?.list.map(\.id).filter { $0 != id } ?? [])); write()
+    }
     func show(_ e: Entry) { close(); draft = Sheet(Draft(e)); open = e.id }
     func drop() { draft = nil; open = nil }
     /// Closes the open task and keeps its changes.

@@ -18,7 +18,7 @@ struct GoalsView: View {
                     ForEach(g.results.map(m.saved.number)) { r in NavigationLink(value: r.id) { KeyRow(r: r) } }
                 } header: { Text((g.id == "end" ? "Goal for 1 year" : g.id == "other" ? "More" : "Objective") + ((g.by ?? "").isEmpty ? "" : " by " + (g.by ?? ""))) } }
                 if goals.isEmpty { Text("Set your goals on your computer.").foregroundStyle(.secondary) }
-            }.listStyle(.plain).toolbar(.hidden, for: .navigationBar).navigationDestination(for: String.self) { id in KeyView(id: id) }
+            }.listStyle(.plain).toolbar(.hidden, for: .navigationBar).modifier(Clear()).navigationDestination(for: String.self) { id in KeyView(id: id) }
         }
     }
 }

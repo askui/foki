@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 @main struct FokiApp: App {
     @StateObject private var m = Model()
@@ -123,6 +122,7 @@ struct ListView: View {
     @State private var box: CGRect = .zero         // the size of the open task
     @State private var wide: Set<String> = []      // these tasks show their subtasks
     @State private var someday = false
+    @StateObject private var hand = Hand()
     var body: some View {
         let parts = m.saved.parts(), agents = m.saved.added.filter { $0.who == "agent" }
         let lines = Line.all(parts, someday: someday)
@@ -131,19 +131,26 @@ struct ListView: View {
             List {
                 Text("To do").font(.largeTitle.bold()).frame(maxWidth: .infinity, alignment: .leading).modifier(Rest(off: open != nil, tap: close)).listRowSeparator(.hidden).accessibilityAddTraits(.isHeader)
                 ForEach(lines) { l in switch l {
-                    case .head(let p): head(p).padding(.top, 4).modifier(Rest(off: open != nil, tap: close)).listRowSeparator(.hidden).moveDisabled(true)
+                    case .head(let p): head(p).padding(.top, 4).modifier(Rest(off: open != nil, tap: close)).modifier(Spot(hand: hand, id: l.id, on: false, start: {}, drop: { _ in })).listRowSeparator(.hidden)
                     case .task(let e, let k):
-                        if e.id == open { card(e, { show(s, e.id, .bottom) }, { show(s, e.id, nil) }).moveDisabled(true) } else { Group { line(e, k); if wide.contains(e.id) { steps(e) } }.modifier(Rest(off: open != nil, tap: close)).moveDisabled(open != nil || !m.sorts || wide.contains(e.id)) }
-                } }.onMove { a, b in if let i = a.first { withAnimation { m.drop(lines, i, b) } } }
+                        if e.id == open { card(e, { show(s, e.id, .bottom) }, { show(s, e.id, nil) }) } else { Group { line(e, k); if wide.contains(e.id) { steps(e) } }.modifier(Rest(off: open != nil, tap: close)).modifier(Spot(hand: hand, id: e.id, on: open == nil && m.sorts && !wide.contains(e.id), start: { on = false; inMemo = false }) { place(e.id, $0, lines) }) }
+                } }
                 if !agents.isEmpty { Section { ForEach(agents) { c in HStack(alignment: .firstTextBaseline, spacing: 12) { Image(systemName: "arrow.up.circle").font(.title3); VStack(alignment: .leading, spacing: 2) { Text(c.title); Text("Starts when your computer has it").font(.footnote).foregroundStyle(.secondary) } }.swipeActions { Button("Delete", role: .destructive) { withAnimation { m.change(c) { $0.gone = true } } } } } } header: { Text("For an agent").font(.title3.bold()).foregroundStyle(Color.primary).textCase(nil) }.listSectionSeparator(.hidden) }
                 if parts.isEmpty, agents.isEmpty { Text("Nothing is open. Write what you need in the field below.").foregroundStyle(.secondary).listRowSeparator(.hidden) }
                 if open != nil { Color.clear.frame(height: 420).modifier(Rest(off: true, tap: close)).listRowSeparator(.hidden) }
             }.listStyle(.plain).listSectionSpacing(0).environment(\.defaultMinListRowHeight, 36).scrollDismissesKeyboard(.immediately).simultaneousGesture(TapGesture().onEnded { on = false; inMemo = false }, including: open == nil ? .all : .subviews)   // it would block the calendar of the open task
-           .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { if open == nil { field } }
+           .toolbar(.hidden, for: .navigationBar).modifier(Clear())
+            .safeAreaInset(edge: .bottom, spacing: 0) { if open == nil { field.opacity(hand.id == nil ? 1 : 0).allowsHitTesting(hand.id == nil).overlay { if hand.id != nil { Targets(hand: hand).transition(.opacity) } }.animation(.easeOut(duration: 0.15), value: hand.id) } }
+            .overlay { if let id = hand.id, let e = parts.flatMap(\.list).first(where: { $0.id == id }) { Ghost(finger: hand.point, title: e.job.title) } }
             .onChange(of: open) { _, id in if let id { show(s, id, nil) } }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in if let open, box.height < 380 { show(s, open, nil) } }   // a longer card does not fit above the keyboard
         } }.onDisappear { m.close() }
+    }
+    /// The finger left the task here.
+    func place(_ id: String, _ mark: String, _ lines: [Line]) {
+        if let t = Targets.all.first(where: { Hand.named + $0.name == mark }) { return withAnimation { m.put(id, t.part, t.part == .later ? Day.text(Date().addingTimeInterval(86400)) : "") } }
+        let after = mark.hasSuffix(" after"), line = String(mark.dropLast(after ? 6 : 7))
+        if let from = lines.firstIndex(where: { $0.id == id }), let to = lines.firstIndex(where: { $0.id == line }) { withAnimation { m.drop(lines, from, after ? to + 1 : to) } }
     }
     /// The rest of the list while a task is open: quiet, and a press closes the task.
     struct Rest: ViewModifier {
@@ -195,6 +202,83 @@ struct ListView: View {
         }.padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24)).padding(12).background(Color(.systemBackground))
     }
 }
+
+/// The task that the finger drags. iOS has a drag of its own, but in a list it gives either a new place in the list or a drop beside it, never both.
+@MainActor final class Hand: ObservableObject {
+    @Published var id: String?
+    @Published var mark = ""                       // where it goes: "<id of a line> before", "<id of a line> after" or the name of a target
+    var frames: [String: CGRect] = [:], point = Finger()
+    final class Finger: ObservableObject { @Published var at = CGPoint.zero }
+    static let named = "target "
+
+    func begin(_ id: String, _ p: CGPoint) { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); point.at = p; mark = ""; self.id = id }
+    func move(_ p: CGPoint) {
+        point.at = p; var m = ""
+        if let t = frames.first(where: { $0.key.hasPrefix(Self.named) && $0.value.contains(p) }) { m = t.key }
+        else if let r = frames.first(where: { !$0.key.hasPrefix(Self.named) && $0.value.insetBy(dx: -40, dy: 0).contains(p) }), r.key != id { m = r.key + (r.key.hasPrefix("#") || p.y > r.value.midY ? " after" : " before") }
+        if m != mark { mark = m; if !m.isEmpty { UISelectionFeedbackGenerator().selectionChanged() } }
+    }
+    func end() { id = nil; mark = "" }
+}
+/// Hold a task to drag it. A fast move still scrolls the list.
+@available(iOS 18.0, *) struct Hold: UIGestureRecognizerRepresentable {
+    let hand: Hand, id: String, start: () -> Void, drop: (String) -> Void
+    final class Coordinator { var roll: Timer? }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer { let g = UILongPressGestureRecognizer(); g.minimumPressDuration = 0.35; return g }
+    func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
+        let p = context.converter.location(in: .global), c = context.coordinator
+        switch g.state {
+        case .began: start(); hand.begin(id, p); c.roll?.invalidate(); c.roll = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in MainActor.assumeIsolated { scroll(g) } }
+        case .changed: hand.move(p)
+        case .ended: c.roll?.invalidate(); hand.move(p); let m = hand.mark; hand.end(); if !m.isEmpty { drop(m) }
+        case .cancelled, .failed: c.roll?.invalidate(); hand.end()
+        default: break
+        }
+    }
+    /// Near the top or the bottom of the list, the list moves.
+    @MainActor func scroll(_ g: UIGestureRecognizer) {
+        var v = g.view; while v != nil, !(v is UIScrollView) { v = v?.superview }; guard hand.id != nil, !hand.mark.hasPrefix(Hand.named), let l = v as? UIScrollView else { return }
+        let y = g.location(in: nil).y, f = l.convert(l.bounds, to: nil), top = f.minY + 50, low = f.maxY - l.adjustedContentInset.bottom - 30, d = y < top ? y - top : y > low ? y - low : 0; guard d != 0 else { return }
+        let from = -l.adjustedContentInset.top, to = max(from, l.contentSize.height + l.adjustedContentInset.bottom - l.bounds.height), n = min(max(l.contentOffset.y + max(-8, min(8, d / 6)), from), to)
+        if n != l.contentOffset.y { l.contentOffset.y = n; hand.move(g.location(in: nil)) }
+    }
+}
+/// A line of the list: it can be the place for a task, and a task can start there.
+struct Spot: ViewModifier {
+    @ObservedObject var hand: Hand
+    let id: String, on: Bool, start: () -> Void, drop: (String) -> Void
+    func body(content: Content) -> some View {
+        let c = content.padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).opacity(hand.id == id ? 0.3 : 1)
+            .overlay(alignment: hand.mark == id + " before" ? .top : .bottom) { if hand.mark == id + " before" || hand.mark == id + " after" { Capsule().frame(height: 2).foregroundStyle(Color.primary) } }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hand.frames[id] = $0 }.onDisappear { hand.frames[id] = nil }
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        if on, #available(iOS 18.0, *) { c.gesture(Hold(hand: hand, id: id, start: start, drop: drop)) } else { c }
+    }
+}
+/// The task under the finger
+struct Ghost: View {
+    @ObservedObject var finger: Hand.Finger
+    let title: String
+    var body: some View { GeometryReader { g in
+        Text(title).lineLimit(1).padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: 300).fixedSize(horizontal: false, vertical: true).background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+            .position(x: min(max(finger.at.x - g.frame(in: .global).minX, 130), g.size.width - 130), y: finger.at.y - g.frame(in: .global).minY - 44)
+    }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
+}
+/// The parts of the list as targets, also the empty ones. They show in place of the field while the person drags a task.
+struct Targets: View {
+    @ObservedObject var hand: Hand
+    static let all: [(name: String, icon: String, part: Part.Kind)] = [("High", "exclamationmark", .high), ("Today", "sun.max", .today), ("Evening", "moon", .evening), ("Tomorrow", "sunrise", .later), ("Any time", "tray", .any), ("Someday", "archivebox", .someday)]
+    var body: some View {
+        HStack(spacing: 2) { ForEach(Self.all, id: \.name) { t in
+            let k = Hand.named + t.name, over = hand.mark == k
+            VStack(spacing: 4) { Image(systemName: t.icon).font(.body).frame(height: 20); Text(t.name).font(.caption2).lineLimit(1).minimumScaleFactor(0.8) }.foregroundStyle(over ? Color(.systemBackground) : .primary).frame(maxWidth: .infinity).padding(.vertical, 9)
+                .background(over ? Color.primary : .clear, in: RoundedRectangle(cornerRadius: 20)).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hand.frames[k] = $0 }.onDisappear { hand.frames[k] = nil }
+        } }.padding(4).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24)).padding(.horizontal, 8).accessibilityHidden(true)
+    }
+}
+/// iOS blurs the top of a list. These pages have a line above the list, so the blur would cover their title.
+struct Clear: ViewModifier { func body(content: Content) -> some View { if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(true, for: .top) } else { content } } }
 
 /// A field that keeps the keyboard after "Return". The field of SwiftUI closes it for a moment, and fast letters get lost. It corrects nothing itself: after "Return" iOS replaces whole lines.
 struct LineField: UIViewRepresentable {
@@ -353,7 +437,7 @@ struct NumbersView: View {
                 }.contentShape(Rectangle()) }.buttonStyle(.plain)
             } } }
             if all.isEmpty { Text("The numbers come with the next contact to your computer.").foregroundStyle(.secondary) }
-        }.listStyle(.plain).toolbar(.hidden, for: .navigationBar) }
+        }.listStyle(.plain).toolbar(.hidden, for: .navigationBar).modifier(Clear()) }
     }
 }
 
