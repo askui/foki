@@ -2,11 +2,20 @@
 
 - [First start](#first-start)
 - [Your company](#your-company)
+- [Files for an agent](#files-for-an-agent)
 - [Tools](#tools)
+- [Website and code changes](#website-and-code-changes)
+- [Your list](#your-list)
+- [Cards that belong together](#cards-that-belong-together)
 - [Objectives and key results](#objectives-and-key-results)
 - [Runs](#runs)
+- [Numbers](#numbers)
+- [Give work to a person](#give-work-to-a-person)
 - [Waiting](#waiting)
+- [Foki on your iPhone](#foki-on-your-iphone)
+- [Changes and drafts](#changes-and-drafts)
 - [The vault](#the-vault)
+- [Share a vault](#share-a-vault)
 - [Shortcuts](#shortcuts)
 - [Files](#files)
 
@@ -45,6 +54,8 @@ An agent often needs a picture, a document or a folder to do its work well.
 
 - **On a card:** press "+" beside the note, or the folder. You can also drop files and folders on the card, or paste a picture into the note. Then press "Something is wrong", "Ask for changes" or "Approve". The agent reads your files first.
 - **On a new task:** do the same in the field at the bottom.
+![A card with 3 files for the agent below the note](files.png)
+
 - One card takes up to 100 files, each up to 32 MB. Foki stores a copy in your vault. Hidden files in a folder stay out.
 - A HEIC photo of an iPhone becomes a JPEG copy on a Mac, so that you and the agent can see it.
 - Files that you add to a card never go out with an email. If you want to send one, write it in the note.
@@ -95,7 +106,7 @@ Write a task in the field at the bottom and choose "I do it". Foki reads the day
 | Shopping: milk, bread, eggs | A task with 3 subtasks |
 | Print the poster #marketing +Fair | A tag and a project |
 
-![The list with the parts Today, Any time, Upcoming and Someday](list.png)
+![The list with the parts High priority, Today and Upcoming](list.png)
 
 - The list shows High priority, Today, This evening, Any time, Upcoming and Someday. A task with a high priority for a later day stays in Upcoming until its day. A part shows only if it has a task. The number in the sidebar counts only work that you can do now.
 - **Drag a task** with the mouse to give it another place. In another part, it also gets the day or the priority of that part. While you drag, the bottom of the page shows Today, This evening, Tomorrow, Any time and Someday. Escape stops the drag. A new task shows at the top of its part.
@@ -162,6 +173,8 @@ Press a number to see what is behind it: the change over time, the calculation, 
 
 If a tool for payments is connected, for example Stripe, the tab "Customers" lists each account: who pays, who is on trial, and in how many days the trial ends. Press an account to see its plan, its last payment and the source. The daily run updates the list.
 
+![The tab Customers with the accounts](customers.png)
+
 The tab "Team" shows the org chart and the quota of each person. Press a person to see the deals or meetings behind the quota. The quota is private: Foki keeps it in `.foki/db/meta/private.json`. Git ignores this file, and no note and no other app gets it.
 
 ## Give work to a person
@@ -187,6 +200,8 @@ If the app made a draft in Gmail, it asks Gmail every 10 minutes what happened w
 ## Foki on your iPhone
 
 The app shows your open cards, your tasks, your main numbers and your goals. You swipe cards, write tasks and get reminders. Agents, tools and settings stay on the computer.
+
+![A card, the to-do list and the goals on the iPhone](iphone.png)
 
 **Install it.** You need a Mac with Xcode, because the app is not in the App Store.
 
@@ -294,7 +309,7 @@ Open Settings, General. Press the button of a shortcut and then press your keys.
 | Approve, reject | Arrow right, arrow left |
 | Accept the card | Enter, also from the note. This key is fixed. Shift and Enter makes a new line |
 | Card before, next card | Arrow up, arrow down |
-| Next workday, who does it | L, G |
+| Later (next workday), who does it | L, G |
 | Open a page | No default. You can set one for each page |
 
 The quick entry needs two extra keys, because it works in each app. You can press the keys together or one after the other. The other shortcuts work only in Foki, so one key is enough.

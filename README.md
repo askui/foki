@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1a1a1a" alt="MIT license"></a>
 </p>
 
-Foki is a desktop app for Mac, Windows and Linux. Agents read your tools and propose work as cards. You approve or reject each card. An agent then does the approved work and reports the result.
+Foki is a desktop app for Mac, Windows and Linux, with an app for your iPhone. Agents read your tools and propose work as cards. You approve or reject each card. An agent then does the approved work and reports the result.
 
 The app runs on your computer, with your own model and your own MCP servers. Agents keep their notes in an Obsidian vault that you can open and change.
 
@@ -19,7 +19,7 @@ The app runs on your computer, with your own model and your own MCP servers. Age
 ## How it works
 
 1. **An agent proposes.** It reads your email, your calendar, your CRM or your issues, and writes a card. The card says what happens, why, and which text goes out.
-2. **You decide.** Swipe right to approve, left to reject and up to see it later. You can also change the text or add context.
+2. **You decide.** Swipe right to approve, left to reject and up to see it later. You can also change the text, add a note, or give the agent files, pictures and folders.
 3. **An agent does the work.** You see each run and its result.
 4. **It learns.** If you reject a card, you can say why. The agent reads this before it proposes again.
 
@@ -114,16 +114,24 @@ The installers are not signed with a developer certificate yet. This is the reas
 
 | Page | Content |
 |---|---|
-| **Decide** | All proposals, one card at a time |
+| **Decide** | All proposals, one card at a time. A finished piece of work comes back as a card too, and it names the task that it follows from |
 | **List** | Your to-dos and the results of agents. Write "Call Dana tomorrow 15:00", and Foki reads the day, deadlines, repeats, subtasks, tags and projects. |
 | **Deals** | A small sales board. It shows when a CRM is connected, and an agent keeps it equal with your CRM. You choose its name and its stages. |
-| **Numbers** | Your numbers with small charts, customers, marketing, a profit and loss table, your team and your OKRs. Press a number to see its source. |
+| **Numbers** | Your numbers with small charts, customers, marketing, a profit and loss table, your team and your OKRs. Press a number to see its history, its calculation and its source. |
 | **Activity** | Reports, things that wait for other people, and a log of all decisions |
 | **Settings** | Your company, runs, models, tools and your direction |
 
 **Quick entry from each app.** Press Control, Option and Space (Control, Alt and Space on Windows). Write a task and press Enter, and an agent starts. You can also start a run there. The shortcut needs the Foki app and not only the browser.
 
-**On your iPhone.** Swipe your cards on the phone. It connects directly to your computer in the same network. For the time on the go, it can sync over an encrypted folder in your iCloud Drive. You build the app with Xcode: [how it works](docs/guide.md#foki-on-your-iphone).
+**On your iPhone.** Swipe your cards, work on your to-do list, and look at your numbers and goals. The phone connects directly to your computer in the same network. It also works offline and sends your changes later. On the go, it can sync over an encrypted folder in your iCloud Drive. The app is not in the App Store. You build it with Xcode on a Mac: [how it works](docs/guide.md#foki-on-your-iphone).
+
+![Foki on the iPhone: a card, the to-do list and the goals](docs/iphone.png)
+
+**Files for an agent.** Drop files, pictures or a folder on a card, or paste a picture into the note. The agent reads them before it works. See the [guide](docs/guide.md#files-for-an-agent).
+
+**Who pays, and who is on trial.** Connect a tool for payments, for example Stripe. Foki then lists each account with its plan, its payment and the day when the trial ends.
+
+![The customers with their plan, their payment and the end of the trial](docs/customers.png)
 
 **Your own shortcuts.** Open Settings, General, press the button of a shortcut and then press your keys. This works for the quick entry, for search, for each action on a card and for each page.
 
@@ -137,7 +145,7 @@ The installers are not signed with a developer certificate yet. This is the reas
 
 ![Goals that an agent suggests from the vision](docs/suggest.png)
 
-**Nothing waits without a next step.** For each open signature or answer you can open the document, let an agent write a reminder, or stop waiting.
+**Nothing waits without a next step.** For each open signature or answer you can open the document, let an agent write a reminder, or stop waiting. You also see the tasks and drafts that belong to it.
 
 ![Things that wait for other people, with a button for the next step](docs/waiting.png)
 
@@ -194,10 +202,12 @@ You do not copy a key. "Disconnect all" stops the access of all apps at once. Th
 - **Sending needs you.** The app sends an email, an invite or a Slack message itself, after you press the button. It waits 10 seconds, so you can undo it. A swipe and an invite ask you first. An agent never gets a function that the app knows as sending, signing or paying.
 - **This check has limits.** The app looks at the names of functions. Look at the list of functions of a new server yourself.
 - **Calendar events are an exception.** An event with guests sends an invite at once. If you turn on this function for agents, they can invite people without a card.
-- **Your data stays in your vault on your computer.** Private cards are also in it, so think about this before you share a vault. The app has no telemetry and no account. Your model and your connected tools get the data that an agent sends to them.
+- **Your data stays in your vault on your computer.** Private cards are also in it, so think about this before you share a vault. The app has no telemetry, and you need no Foki account. Your model and your connected tools get the data that an agent sends to them.
 - **Your keys** are in the folder `~/.foki`, in files with the names `secrets.json` and `mcp.json`. They are never in a vault. The files are not encrypted. On Mac and Linux, only your user can read them.
 - **Your Claude Code settings also apply.** An agent with a Claude model can use what you allowed in Claude Code itself. The app blocks the send functions that it knows. Check your own permissions there.
 - **The server** accepts only requests from your computer. Other websites cannot change data or start agents.
+- **A connected iPhone** uses a second, encrypted door. It is off until you connect a phone. A phone can decide on cards and start runs. It cannot send a message, use a tool or change a setting. "Remove" in Settings stops its access.
+- **Sharing a vault** and changes to a repository use Git and the GitHub sign-in on your computer. Foki does not store this sign-in.
 
 An agent can make mistakes, and text from an email or a web page can try to mislead it. Give agents only the folders and the tools that they need.
 
@@ -216,7 +226,7 @@ npm run dist    # builds the installer for your system
                              JSON files  <-------------------+
 ```
 
-The page is one HTML file without a framework. The server has two dependencies: the MCP SDK and the Anthropic SDK. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you send a change.
+The page is one HTML file without a framework. The iPhone app is in `ios/`, written in Swift without other packages. The server has two dependencies: the MCP SDK and the Anthropic SDK. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you send a change.
 
 ## Earlier names
 
