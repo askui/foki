@@ -119,6 +119,18 @@ Write a task in the field at the bottom and choose "I do it". Foki reads the day
 - "Done" on a repeated task makes the next one. "Undo" takes both back.
 - Reminders work while Foki is open.
 
+## Chat
+
+Press "Chat" in the field at the bottom, write your question and press Enter. Foki answers directly. "C" opens a new chat, and "Chats" in the sidebar has the earlier ones.
+
+- **What Foki knows:** it reads your vault, your cards, your goals and your numbers. It uses the functions of your connected tools that you turned on in Settings, Tools.
+- **Files:** add a file or a folder to a message with "+".
+- **Work:** if the answer leads to work, Foki proposes a task. "An agent does it" starts an agent, and "I do it" puts it on your list.
+- **Limits:** a chat cannot change a file in your vault, and it cannot send, sign or pay. It can use the other functions that you turned on, for example to make a calendar event.
+- **Stop:** "Stop" ends an answer. The text so far stays.
+
+Your chats stay on this computer, in `.foki/db/chats/`. Git, the phone and other apps never get them. The model that answers is the model for agents in Settings, Models. It gets the messages of the chat and the text that it reads.
+
 ## Cards that belong together
 
 An agent sometimes finishes one task and prepares the next step as a new card. Foki links the two:
@@ -389,6 +401,7 @@ Open Settings, General. Press the button of a shortcut and then press your keys.
 | Search | Command K (Control K on Windows and Linux) |
 | Write what you need | N |
 | New task, on the page List | Space |
+| New chat | C |
 | Approve, reject | Arrow right, arrow left |
 | Accept the card | Enter, also from the note. This key is fixed. Shift and Enter makes a new line |
 | Card before, next card | Arrow up, arrow down |

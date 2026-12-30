@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
-import { lateText } from './numbers.mjs'; import { makeTests } from './tests.mjs'; import { makeDocuments, makePdf } from './documents.mjs'; import { named } from './named.mjs'; import { makeGovernance } from './governance.mjs'; import { makeReports, makePage } from './report.mjs';
+import { lateText } from './numbers.mjs'; import { makeTests } from './tests.mjs'; import { makeDocuments, makePdf } from './documents.mjs'; import { named } from './named.mjs'; import { makeGovernance } from './governance.mjs'; import { makeReports, makePage } from './report.mjs'; import { makeChat } from './chat.mjs';
 import { HOME, writePrivate, launch } from './store.mjs'; import { filesOf, given, inVault, jpeg, paths } from './files.mjs';
 import { makeVaults, home } from './vaults.mjs'; import { makeNotes } from './notes.mjs';
 import { makeSender, SLACK } from './send.mjs';
@@ -37,7 +37,7 @@ const reports = makeReports({ folder: () => vaults.folder(), read: (c, i) => rea
 const documents = makeDocuments({ folder: () => vaults.folder(), read: (c, i) => readDoc(c, i), write: (c, i, d) => writeDoc(c, i, d), list: c => listCol(c), use: (...a) => sender.use(...a), isOff: k => settings.isOff(k), pdf: makePdf({ find: findCommand, work: process.env.FOKI_PDF || path.join(HOME, 'Foki PDF') }), find: findCommand, currency: () => config.currency || 'EUR', blob: id => /^[\w-]+$/.test(id || '') ? inData('blobs', id) : '' });
 if (!process.versions.electron) for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(0)); // the handler below then stops the agents
 try { for (const n of fs.readdirSync(os.tmpdir())) if (/^foki-local-\w+(\.rules)?\.json$/.test(n)) { const f = path.join(os.tmpdir(), n); if (Date.now() - fs.statSync(f).mtimeMs > 864e5) fs.unlinkSync(f); } } catch { } // left by a crash
-process.on('exit', () => { sender.close(); for (const c of running.values()) c?.kill?.(); for (const f of [...temps]) f(); });
+process.on('exit', () => { sender.close(); chat.close(); for (const c of running.values()) c?.kill?.(); for (const f of [...temps]) f(); });
 let state = { runs: {} }; const lastRuns = () => config.sample ? (state.sample ??= {}) : state.runs;
 const saveState = () => { if (!vaults.there(vaults.cur())) return; const { sample, ...s } = state, f = path.join(vaults.folder(), '.foki', 'state.json'); fs.writeFileSync(f + '.tmp', JSON.stringify(s, null, 1)); fs.renameSync(f + '.tmp', f); };
 
@@ -173,6 +173,7 @@ async function begin(run, prompt, text, by) {
 // An agent writes documents and notes. The settings of the vault, the list of sent messages and the instructions of the runs belong to the app.
 const guarded = () => [...['settings.json', 'state.json', 'sent.json', 'sync.json', 'prompts/**'].map(f => 'Edit(//' + inData(f).replace(/\\/g, '/').replace(/^([A-Za-z]):/, '$1').replace(/^\//, '') + ')'), ...(config.sync?.mode ? ['commit', 'push', 'pull', 'merge', 'rebase', 'reset', 'checkout', 'stash'].map(c => 'Bash(git ' + c + ':*)') : [])]; // the app shares the vault itself
 const running = new Map(), temps = new Set();
+const chat = makeChat({ root: ROOT, dir: dbDir, vault: () => vaults.cur()?.id, folder: () => vaults.folder(), blobs: () => inData('blobs'), box: n => inData('logs', n), config: () => config, settings, guarded, find: findCommand, tell: m => { for (const c of clients) c.write('data: ' + JSON.stringify({ chat: m }) + '\n\n'); }, changed: () => changed('chats') });
 // The person stops a run. The answer comes after the process ended, so the agent writes nothing after it.
 async function stop(id) {
   if (!running.has(id)) return { stopped: false }; const child = running.get(id); if (!child) throw Object.assign(new Error('this run is starting'), { code: 'starting' });
@@ -339,6 +340,9 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       if (p.startsWith('/api/governance')) { // only the page
         if (foreign || req.method === 'POST' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can do this' }); if (config.sample || !vaults.alive()) return send(res, 200, { templates: [] });
         return send(res, 200, governance.handle(req.method, p.slice(15), req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {})); }
+      if (p === '/api/chat' || p.startsWith('/api/chat/')) { // only the page
+        if (foreign || req.method === 'POST' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can do this' }); if (config.sample) return req.method === 'GET' ? send(res, 200, { live: {} }) : send(res, 400, { error: 'The sample data has no chat. Set up your own vault first.' }); if (!vaults.alive()) throw vaults.gone();
+        return send(res, 200, await chat.handle(req.method, p.slice(9), req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {})); }
       if (p === '/api/report' || p.startsWith('/api/report/')) { // only the page
         if (foreign || req.method === 'POST' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can do this' }); if (config.sample || !vaults.alive()) return send(res, 200, { on: false });
         return send(res, 200, await reports.handle(req.method, p.slice(11), req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {})); }

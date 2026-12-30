@@ -197,6 +197,8 @@ If the vault has notes with `type: deal` in their properties, these notes are th
 2. If a CRM is connected and its tools are on, make the same change there. Never delete a deal in a CRM.
 3. Read `meta/dealedits` again and take out only the entries that you finished. Keep an entry with a newer `at`.
 
+`chats/` has the private chats of {owner}. Never read them for a task.
+
 ## Governance
 
 `meta/reportset` and `meta/reports` belong to the monthly report to investors. The app fills them from the accounting files. Never read them for another task, never change them, and never put a number of them into a card, a brief or a note. A duty in `meta/governance` with `"report": true` is this monthly report.
