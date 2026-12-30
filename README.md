@@ -154,6 +154,8 @@ The installers are not signed with a developer certificate yet. This is the reas
 
 ![Things that wait for other people, with a button for the next step](docs/waiting.png)
 
+**Ask, and get the answer directly.** Press "Chat" in the field at the bottom. Foki reads your vault and your connected tools and answers in a conversation. If the answer leads to work, it proposes a task, and you decide who does it. Your chats stay on your computer.
+
 **The board and the shares on one page.** The tab "Governance" shows decisions, meetings, virtual shares with their vesting, ESG and the duties to investors. It names each open point, and it stays on your computer. Foki also makes the monthly report to investors: it reads the files of the tax advisor, fills your P&L in Excel, makes a PDF and prepares the email. You check it and press Send.
 
 **Each run on one line.** You see what an agent worked on, what came out and what failed.

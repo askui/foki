@@ -42,7 +42,7 @@ export function setAt(doc, field, value) {
 }
 
 // ---------- what never goes to the repository ----------
-const NAMES = /(^|\/)(\.env(\.(?!example$|sample$)[^/]*)?|id_(rsa|ed25519|ecdsa)|secrets\.json|\.?mcp\.json|credentials(\.json)?|[^/]+\.(pem|key|p12|pfx|keystore))$/i, OWN = /^\.foki\/(logs\/|phone\/|state\.json$|sync\.json$|db\/meta\/(private|governance|govoff|reportset|reports)\.json$)|\.tmp$|(^|\/)(\.DS_Store|\.obsidian\/workspace[^/]*|\.[^/]+\.icloud)$/;
+const NAMES = /(^|\/)(\.env(\.(?!example$|sample$)[^/]*)?|id_(rsa|ed25519|ecdsa)|secrets\.json|\.?mcp\.json|credentials(\.json)?|[^/]+\.(pem|key|p12|pfx|keystore))$/i, OWN = /^\.foki\/(logs\/|phone\/|state\.json$|sync\.json$|db\/meta\/(private|governance|govoff|reportset|reports)\.json$|db\/chats\/)|\.tmp$|(^|\/)(\.DS_Store|\.obsidian\/workspace[^/]*|\.[^/]+\.icloud)$/;
 const SECRET = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-ant-[\w-]{20}|\bsk-(proj-)?[A-Za-z0-9_-]{32}|\b[sr]k_live_[A-Za-z0-9]{16}|\bgh[pousr]_[A-Za-z0-9]{30}|\bgithub_pat_\w{30}|\bglpat-[\w-]{20}|\bxox[abprs]-[\w-]{20}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{35}\b/;
 // Git settings of a folder that can start a program. The app does not use such a folder, because it can come from another person.
 const DANGER = /^(core\.(sshcommand|gitproxy|askpass)|credential\..*|filter\..*|include(if)?\..*|gpg\..*program|merge\..*\.driver|remote\..*\.(uploadpack|receivepack|vcs|proxy)|url\..*|http\..*|protocol\..*|extensions\.worktreeconfig)$/i;

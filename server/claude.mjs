@@ -23,7 +23,7 @@ export async function claudeRun({ job, system, tools, runTool, say, turns }) {
     const m = await client.beta.messages.stream({ ...params, messages }).finalMessage();
     // After a change of the model, the thoughts and the tool calls of the first model do not count.
     const cut = m.content.findLastIndex(b => b.type === 'fallback'), content = m.content.filter((b, i) => i >= cut || !['thinking', 'redacted_thinking', 'tool_use'].includes(b.type));
-    const text = content.filter(b => b.type === 'text').map(b => b.text).join(''); if (text) say('\n' + text);
+    const text = content.filter(b => b.type === 'text').map(b => b.text).join(''); if (text) say('\n' + text, 'text');
     if (m.stop_reason === 'refusal') throw new Error('The model declined this task' + (m.stop_details?.category ? ' (' + m.stop_details.category + ')' : '') + '.');
     if (m.stop_reason === 'end_turn' || m.stop_reason === 'stop_sequence') return;
     messages.push({ role: 'assistant', content }); if (m.stop_reason === 'pause_turn') continue;

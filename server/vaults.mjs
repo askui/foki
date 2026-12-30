@@ -47,7 +47,7 @@ export function makeVaults({ root }) {
   }
   const nameOf = v => String(soft(setFile(v)).name || '').trim() || path.basename(v.path);
   // Git must never get the logs, the numbers about single people and the page Governance. An older vault gets the missing lines.
-  function ignore(d) { const g = path.join(d, '.foki', '.gitignore'); let t = ''; try { t = fs.readFileSync(g, 'utf8'); } catch { } const L = t.split(/\r?\n/).map(x => x.trim()), add = ['logs/', 'phone/', 'state.json', 'sync.json', '*.tmp', 'db/meta/private.json', 'db/meta/governance.json', 'db/meta/govoff.json', 'db/meta/reportset.json', 'db/meta/reports.json'].filter(x => !L.includes(x)); if (add.length) fs.writeFileSync(g, (t && !t.endsWith('\n') ? t + '\n' : t) + add.join('\n') + '\n'); }
+  function ignore(d) { const g = path.join(d, '.foki', '.gitignore'); let t = ''; try { t = fs.readFileSync(g, 'utf8'); } catch { } const L = t.split(/\r?\n/).map(x => x.trim()), add = ['logs/', 'phone/', 'state.json', 'sync.json', '*.tmp', 'db/meta/private.json', 'db/meta/governance.json', 'db/meta/govoff.json', 'db/meta/reportset.json', 'db/meta/reports.json', 'db/chats/'].filter(x => !L.includes(x)); if (add.length) fs.writeFileSync(g, (t && !t.endsWith('\n') ? t + '\n' : t) + add.join('\n') + '\n'); }
   // Makes the folder ready. A new or empty folder gets a copy of the starter vault. A folder with files gets only .foki/.
   function prepare(d) {
     try { fs.mkdirSync(d, { recursive: true }); if (empty(d)) fs.cpSync(path.join(root, 'vault'), d, { recursive: true }); const f = path.join(d, '.foki'); for (const s of ['db', 'blobs', 'logs', 'prompts']) fs.mkdirSync(path.join(f, s), { recursive: true }); ignore(d); }
