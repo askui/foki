@@ -5,7 +5,7 @@ import Security
 
 struct Fact: Codable, Hashable { var k: String; var v: String }
 /// A PDF, a picture or another document of a card. The phone loads it when the card shows it. "v" is one version of the file.
-struct Paper: Codable, Hashable, Identifiable { var name, ext: String; var size: Int; var v: String; var id: String { v }; var good: Bool { v.range(of: "^[0-9a-f]{8,64}$", options: .regularExpression) != nil && ext.range(of: "^[a-z]{2,5}$", options: .regularExpression) != nil } }
+struct Paper: Codable, Hashable, Identifiable { var name, ext: String; var size: Int; var v: String; var mine: Bool?; var id: String { v }; var good: Bool { v.range(of: "^[0-9a-f]{8,64}$", options: .regularExpression) != nil && ext.range(of: "^[a-z]{2,5}$", options: .regularExpression) != nil } }
 struct PaperData: Codable { var v, b64: String }
 struct Card: Codable, Hashable, Identifiable {
     var id, title, sub, agent, type, state, after, why: String

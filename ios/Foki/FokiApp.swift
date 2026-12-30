@@ -42,7 +42,7 @@ struct Status: View {
             if m.open == nil { Button { adding = true } label: { Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 36, height: 28, alignment: .trailing).contentShape(Rectangle()) }.foregroundStyle(Color.primary).accessibilityLabel("New task") }
         }.sheet(isPresented: $adding) { AddView().foregroundStyle(Color.primary).presentationDetents([.medium, .large]) }.font(.footnote).foregroundStyle(m.last == nil ? .secondary : .primary).padding(.horizontal, 16).padding(.vertical, 8).background(Color(.systemBackground))
     }
-    func label(_ c: Change) -> String { c.gone == true ? "Deleted." : c.done == true ? "Done." : (c.n ?? 0) > 0 ? "Changed." : c.act == "later" ? "Back: " + Day.name(c.when ?? "") + "." : ["delete": "Deleted.", "approve": "Approved.", "draft": "An agent makes the draft.", "reject": "Rejected.", "change": "An agent works on it.", "file": "Filed.", "finish": "Done.", "add": "Added.", "edit": "Changed.", "measure": "Saved.", "run": "The run starts."][c.act] ?? "Saved." }
+    func label(_ c: Change) -> String { c.gone == true ? "Deleted." : c.done == true ? "Done." : (c.n ?? 0) > 0 ? "Changed." : c.act == "later" ? "Back: " + Day.name(c.when ?? "") + "." : ["delete": "Deleted.", "approve": "Approved.", "draft": "An agent makes the draft.", "reject": "Rejected.", "change": "An agent works on it.", "next": "An agent does the next step.", "file": "Filed.", "finish": "Done.", "add": "Added.", "edit": "Changed.", "measure": "Saved.", "run": "The run starts."][c.act] ?? "Saved." }
 }
 
 struct DecideView: View {
@@ -76,11 +76,12 @@ struct DecideView: View {
                 if !x.asks.isEmpty { AnswerBar(text: Binding(get: { words[x.id + x.asks] ?? "" }, set: { words[x.id + x.asks] = $0 }), typing: $typing) { go(x, true) }.id(x.id + "-answer").onChange(of: typing) { _, on in if on { pin = x.id } } } else { HStack(spacing: 10) {
                     Button(no(x)) { go(x, false) }.buttonStyle(Quiet())
                     if x.state != "finished" { Button(x.you && x.state == "open" ? "Agent" : "Change") { ask = Ask(card: x, act: "change") }.buttonStyle(Quiet()) }
+                    if x.state == "finished", x.type != "Suggest" { Button("Next step") { ask = Ask(card: x, act: "next") }.buttonStyle(Quiet()) }
                     Button(yes(x)) { go(x, true) }.buttonStyle(Main()).disabled(x.sends && x.mail != true)
                 } }
             } else { Spacer(); Text("Nothing to decide").font(.title2.bold()); Text(m.near ? "New cards show here." : "The phone gets new cards when your computer is near.").foregroundStyle(.secondary).multilineTextAlignment(.center); Spacer() }
         }.padding(.horizontal, 16).padding(.bottom, 12).background(Color(.systemGroupedBackground))
-        .sheet(item: $ask) { a in NoteView(title: a.act == "reject" ? "Why not?" : a.card.state == "finished" ? "What is wrong?" : "What must change?", need: a.act != "reject") { t in m.decide(a.card, a.act, note: t) }.presentationDetents([.medium, .large]) }
+        .sheet(item: $ask) { a in NoteView(title: a.act == "next" ? "What comes next?" : a.act == "reject" ? "Why not?" : a.card.state == "finished" ? "What is wrong?" : "What must change?", need: a.act != "reject", hint: a.act == "next" ? "For example: Send this to Dana by email" : "Write it here", ok: a.act == "next" ? "Let an agent do it" : "Send") { t in m.decide(a.card, a.act, note: t) }.presentationDetents([.medium, .large]) }
     }
     func said(_ x: Card) -> String { (words[x.id + x.asks] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
     func yes(_ x: Card) -> String { !x.asks.isEmpty ? (said(x).isEmpty ? "Answer" : "Send") : x.state == "finished" ? "Got it" : x.state == "stuck" ? "I did it" : x.you ? "Done" : x.mail == true ? "Draft" : "Approve" }
@@ -147,8 +148,9 @@ struct CardView: View {
                 Text(x.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
                 if !x.sub.isEmpty { Text(x.sub).foregroundStyle(.secondary) }
                 if let f = x.from { DisclosureGroup { Text(f.v.isEmpty ? "This is done." : f.v).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6) } label: { VStack(alignment: .leading, spacing: 2) { Text("Follows from").font(.footnote).foregroundStyle(.secondary); Text(f.k).font(.subheadline).multilineTextAlignment(.leading) } } }
-                if let q = x.question, !q.isEmpty { Text(rich(q)).id("question") } else if !x.result.isEmpty { Text(rich(x.result)) }
-                ForEach((x.files ?? []).filter(\.good)) { PaperView(p: $0) }
+                if let q = x.question, !q.isEmpty { Prose(q).id("question") } else if !x.result.isEmpty { Prose(x.result) }
+                let papers = (x.files ?? []).filter(\.good), own = papers.filter { $0.mine == true }; ForEach(papers.filter { $0.mine != true }) { PaperView(p: $0) }
+                if !own.isEmpty { VStack(alignment: .leading, spacing: 8) { Text("You added").font(.footnote).foregroundStyle(.secondary); ForEach(own) { PaperView(p: $0, load: x.state == "open") } } }
                 ForEach(x.facts, id: \.self) { f in HStack(alignment: .top) { Text(f.k).foregroundStyle(.secondary); Spacer(); Text(f.v).multilineTextAlignment(.trailing) }.font(.subheadline) }
                 if x.state == "open" { part("Question", x.asks).id("question") }; part("What happens", x.after == x.title ? "" : x.after); part("Why", x.why); part("Text", x.draft)
                 if let u = URL(string: x.link), !x.link.isEmpty { Link("Open " + (u.host ?? "link"), destination: u).underline() }
@@ -158,7 +160,7 @@ struct CardView: View {
         .coordinateSpace(.named("card")).background(GeometryReader { g in Color.clear.onAppear { tall = g.size.height }.onChange(of: g.size.height) { _, v in tall = v } })
         .onChange(of: low <= tall + 4, initial: true) { _, v in end(v) }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively).background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22)).clipShape(RoundedRectangle(cornerRadius: 22)).shadow(color: .black.opacity(0.07), radius: 14, y: 5) }
     }
-    @ViewBuilder func part(_ t: String, _ s: String) -> some View { if !s.isEmpty, x.state != "finished" { VStack(alignment: .leading, spacing: 4) { Text(t).font(.footnote).foregroundStyle(.secondary); Text(s).contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = s } } } } }
+    @ViewBuilder func part(_ t: String, _ s: String) -> some View { if !s.isEmpty, x.state != "finished" { VStack(alignment: .leading, spacing: 4) { Text(t).font(.footnote).foregroundStyle(.secondary); Group { if t == "Text" { Text(s) } else { Prose(s) } }.contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = s } } } } }
 }
 
 /// The field for an answer, directly below the question. The card stays readable above the keyboard.
@@ -178,15 +180,29 @@ struct Small: ViewModifier { func body(content: Content) -> some View { content.
 /// Bold text, code and links of an agent. The lines stay as they are.
 func rich(_ s: String) -> AttributedString { (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s) }
 
+/// The text of an agent: paragraphs, and lists with one point for each line. The computer cuts long paragraphs into points (airy).
+struct Prose: View {
+    let lines: [String]
+    init(_ s: String) { lines = s.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) { ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+            if let r = l.range(of: "^([-*•]|\\d+[.)])\\s+", options: .regularExpression) {
+                let m = l[r].trimmingCharacters(in: .whitespaces)
+                HStack(alignment: .firstTextBaseline, spacing: 9) { Text(m.first?.isNumber == true ? m : "•").foregroundStyle(.secondary).accessibilityHidden(m.first?.isNumber != true); Text(rich(String(l[r.upperBound...]))) }
+            } else if let r = l.range(of: "^#{1,4}\\s+", options: .regularExpression) { Text(rich(String(l[r.upperBound...]))).fontWeight(.semibold) } else { Text(rich(l)) }
+        } }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct NoteView: View {
-    let title: String, need: Bool, done: (String) -> Void
+    let title: String, need: Bool; var hint = "Write it here", ok = "Send"; let done: (String) -> Void
     @State private var text = ""
     @FocusState private var on: Bool
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(.title3.bold()); TextField("Write it here", text: $text, axis: .vertical).lineLimit(3...10).focused($on)
-            Spacer(); HStack { Button("Cancel") { dismiss() }.buttonStyle(Quiet()); Button("Send") { dismiss(); done(text.trimmingCharacters(in: .whitespacesAndNewlines)) }.buttonStyle(Main()).disabled(need && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+            Text(title).font(.title3.bold()); TextField(hint, text: $text, axis: .vertical).lineLimit(3...10).focused($on)
+            Spacer(); HStack { Button("Cancel") { dismiss() }.buttonStyle(Quiet()); Button(ok) { dismiss(); done(text.trimmingCharacters(in: .whitespacesAndNewlines)) }.buttonStyle(Main()).disabled(need && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
         }.padding(22).onAppear { on = true }
     }
 }

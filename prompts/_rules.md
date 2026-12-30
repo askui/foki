@@ -59,13 +59,13 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `note` | What {owner} wrote |
 | `repo` | Only for a change of files in a repository: `owner/name` from this list: {repos}. See "Changes in a repository" |
 | `pr` | The app writes it: the pull request. Never change it |
-| `result` | What happened. Two to four sentences |
+| `result` | What happened, easy to read on a phone. The first line is one short sentence with the outcome. Then an empty line and at most 4 points, each on its own line with `- ` and one idea. Start a point with a short label if it helps, for example `- Open: ...` or `- My proposal: ...`. Never write one long paragraph |
 | `link` | The result: a web address, or the path of one file in the vault, for example `documents/card.pdf`. Or `""`. {owner} opens the file from the card, also on the phone |
 | `docs` | Files that are stored in the app. An entry with `mine: true` is a file that {owner} added for you, for example a picture or a folder. Read it: the message at the end gives you copies with the real names. Keep these entries. They are never sent with an email. If {owner} wants to send one of them, take `mine` out of its entry (only a PDF can go with an email) |
 | `files` | More files of the result, as paths in the vault: `["folder/a.pdf", "folder/b.png"]`. Leave it out if there is one file or none. Name each document or picture that {owner} must see. If you made a file, never write only its path in `result` |
 | `attach` | Only for an email: files of the vault that go out with it, as paths: `["folder/a.pdf"]`. {owner} sees each file on the card and sends the email. Use only files for this receiver. Never attach a file with `hold` in `meta/docset` |
 | `doc` | The app writes it: the document of a client that this email sends. Never change it |
-| `from` | The id of the card or the task that this card follows from. Leave it out if there is none |
+| `from` | The id of the card or the task that this card follows from. Leave it out if there is none. If a task that you work on has `from`, it is the next step of that finished work: read that card first. Its `result`, `link` and `files` are your material. An email about it takes the right files in `attach` |
 | `next` | The app writes it: the cards that follow from this one. Never change it |
 | `sent`, `rev`, `at` | `""`, `1` and the time as ISO text for a new card |
 
