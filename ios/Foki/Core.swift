@@ -5,7 +5,7 @@ import Security
 
 struct Fact: Codable, Hashable { var k: String; var v: String }
 /// A PDF, a picture or another document of a card. The phone loads it when the card shows it. "v" is one version of the file.
-struct Paper: Codable, Hashable, Identifiable { var name, ext: String; var size: Int; var v: String; var id: String { v }; var good: Bool { v.range(of: "^[0-9a-f]{8,64}$", options: .regularExpression) != nil && ext.range(of: "^[a-z]{2,5}$", options: .regularExpression) != nil } }
+struct Paper: Codable, Hashable, Identifiable { var name, ext: String; var size: Int; var v: String; var mine: Bool?; var id: String { v }; var good: Bool { v.range(of: "^[0-9a-f]{8,64}$", options: .regularExpression) != nil && ext.range(of: "^[a-z]{2,5}$", options: .regularExpression) != nil } }
 struct PaperData: Codable { var v, b64: String }
 struct Card: Codable, Hashable, Identifiable {
     var id, title, sub, agent, type, state, after, why: String
@@ -18,6 +18,7 @@ struct Card: Codable, Hashable, Identifiable {
     var rev: Int
     var mail: Bool? // the phone can ask for a draft in Gmail
     var files: [Paper]?
+    var question: String? // the agent waits for an answer. An old Foki on the computer does not send it
     var trail: Fact?, from: Fact? // why the card is back, and what it follows from
 }
 struct Figure: Codable, Hashable { var k, v, s, at: String }
@@ -230,6 +231,12 @@ struct Box {
         if let x = r ?? e { throw x }
     }
     func clear() { try? FileManager.default.removeItem(at: folder) }
+}
+extension Card {
+    /// What the person must answer on the card: a question of an agent, or the question before an approval
+    var asks: String { state == "stuck" ? question ?? "" : state == "open" && !sends ? needsNote : "" }
+    /// The change that brings the answer to the computer
+    var reply: String { state == "stuck" ? "change" : "approve" }
 }
 extension Card { var order: Int { state == "finished" ? 4 : state == "stuck" ? 3 : !due.isEmpty && due <= Day.today ? 0 : rank <= 1 ? 1 : 2 } }
 extension Job {

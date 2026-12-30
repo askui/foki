@@ -115,6 +115,7 @@ Write a task in the field at the bottom and choose "I do it". Foki reads the day
 - **Drag a task** with the mouse to give it another place. In another part, it also gets the day or the priority of that part. While you drag, the bottom of the page shows Today, This evening, Tomorrow, Any time and Someday. Escape stops the drag. A new task shows at the top of its part.
 - A task with a deadline comes to Today on the day of its deadline.
 - Open a task to see its details: notes, priority, day, deadline, repeat, subtasks, tags and project. Foki saves each change at once.
+- **Subtasks:** write in "Add a subtask" and press Enter for the next one. Click a subtask to change its text. Backspace takes an empty one away, and the arrow keys go up and down. If you paste a list, each line becomes a subtask.
 - "Delete" takes a task off the list. It stays under Results, "Filed and older", and "Put it back" opens it again.
 - "Done" on a repeated task makes the next one. "Undo" takes both back.
 - Reminders work while Foki is open.
@@ -317,6 +318,8 @@ With a free Apple account the app stops after 7 days. Then press Run again. With
 - **Offline:** the phone keeps a copy. You can decide, write tasks, change them, finish or delete them, link them to a goal, and enter the number of a goal. The changes wait on the phone.
 - **To do:** the same parts as on the computer. Press a task: it opens in its place in the list. There you change its title, note, subtasks, day, priority and deadline. Press beside it or "Done" to close it. Hold a task and drag it to give it another place. While you drag, the bottom shows High, Today, Evening, Tomorrow, Any time and Someday: drop the task there to move it, also into a part that is empty. It saves by itself. Swipe a task left to delete it, right to give it a high priority. "Undo" shows at the top for 6 seconds.
 - **Decide:** swipe right to approve, left to reject and up for later. A card for later comes back on the next workday.
+- **Next step:** if a finished card needs one more thing, press "Next step" and write it, for example "Send this to Dana by email". An agent does it with the result and its files, and the finished card goes to the results. The new card shows what it follows from. An email goes out only after you approve it on the computer.
+- **Questions:** if an agent needs an answer, the card shows the full question and a field below it. Write the answer and press the arrow, or swipe right. The question stays visible while you write. The agent gets the question and your answer.
 - **Files:** a card shows its PDF files, pictures and other documents. Press one to read all pages or to share it. A file can have up to 20 MB, or 8 MB over iCloud. Files in a folder with "confidential" in its name open only on the computer. The phone deletes a file after its card is closed.
 - **New task:** press "+" at the top right on each page, also on Decide. Write the title and the notes, and choose the day, the deadline, the goal and who does it.
 - **Clients and deals:** both are at the top of Numbers. Clients come from the accounts of the page Numbers, and deals show if a CRM is connected. Press one to see its details, or to give an agent a task about it.

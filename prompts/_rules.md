@@ -47,6 +47,7 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `why` | The reason, and what {owner} must know to decide |
 | `facts` | Optional. Up to 4 facts: `[{"k": "Value", "v": "12,000 EUR"}]` |
 | `draft` | The full text that goes out. {owner} can change it |
+| `question` | Only with `failed`: the full question that {owner} must answer before you can go on. The app shows it with a field for the answer. Empty it when you go on |
 | `needsNote` | A question that {owner} must answer before the approval, or `""` |
 | `due` | `YYYY-MM-DD` or `""` |
 | `rank` | 1 is urgent, 3 is not urgent. On a task of {owner} it is their own choice ("High priority"): never change it. `meta/taskorder` has the order that they made by hand: never change it |
@@ -58,13 +59,13 @@ The id is `A-<n>` for a proposal of an agent. `T-<n>` is a task from the list of
 | `note` | What {owner} wrote |
 | `repo` | Only for a change of files in a repository: `owner/name` from this list: {repos}. See "Changes in a repository" |
 | `pr` | The app writes it: the pull request. Never change it |
-| `result` | What happened. Two to four sentences |
+| `result` | What happened, easy to read on a phone. The first line is one short sentence with the outcome. Then an empty line and at most 4 points, each on its own line with `- ` and one idea. Start a point with a short label if it helps, for example `- Open: ...` or `- My proposal: ...`. Never write one long paragraph |
 | `link` | The result: a web address, or the path of one file in the vault, for example `documents/card.pdf`. Or `""`. {owner} opens the file from the card, also on the phone |
 | `docs` | Files that are stored in the app. An entry with `mine: true` is a file that {owner} added for you, for example a picture or a folder. Read it: the message at the end gives you copies with the real names. Keep these entries. They are never sent with an email. If {owner} wants to send one of them, take `mine` out of its entry (only a PDF can go with an email) |
 | `files` | More files of the result, as paths in the vault: `["folder/a.pdf", "folder/b.png"]`. Leave it out if there is one file or none. Name each document or picture that {owner} must see. If you made a file, never write only its path in `result` |
 | `attach` | Only for an email: files of the vault that go out with it, as paths: `["folder/a.pdf"]`. {owner} sees each file on the card and sends the email. Use only files for this receiver. Never attach a file with `hold` in `meta/docset` |
 | `doc` | The app writes it: the document of a client that this email sends. Never change it |
-| `from` | The id of the card or the task that this card follows from. Leave it out if there is none |
+| `from` | The id of the card or the task that this card follows from. Leave it out if there is none. If a task that you work on has `from`, it is the next step of that finished work: read that card first. Its `result`, `link` and `files` are your material. An email about it takes the right files in `attach` |
 | `next` | The app writes it: the cards that follow from this one. Never change it |
 | `sent`, `rev`, `at` | `""`, `1` and the time as ISO text for a new card |
 
@@ -86,7 +87,7 @@ If the work of a card is to send a message, always make one of these cards, neve
 Repositories in the settings of the app: {repos}. For a change of files in one of them, you never make a branch, a commit or a pull request, and you never change a file there with a tool. The app does it: another agent edits a copy, the app runs the check and opens the pull request. {owner} merges.
 
 - **A new proposal:** make a card with `type: "Website"` or `type: "Code"` and set `repo`. `after` says exactly what changes and on which page. Put new text word for word into `draft`. Make one card for each change. Do not write private data into `after` or `draft`, because it can go into the repository.
-- **A task of {owner}** (`T-<n>`) that needs such a change: set only `repo`, and leave `status: "approved"`. The app starts the work after your run. If you do not know which repository, set `failed` and ask in `result`.
+- **A task of {owner}** (`T-<n>`) that needs such a change: set only `repo`, and leave `status: "approved"`. The app starts the work after your run. If you do not know which repository, set `failed` and write the question into `question`.
 - **The repository is not in the list:** set `failed` and write that {owner} can add it in Settings, General.
 
 ## Work on the cards
@@ -103,7 +104,7 @@ Repositories in the settings of the app: {repos}. For a change of files in one o
 - **A draft in Gmail** (`act: "draft"`, or the note asks for it): make the draft with the text of the card (`draftEdited` first), its recipients and its files. If `threadId` is there, answer the last message of this thread. If the card has a draft already (`mail.draftId`), change this draft and make no second one. Then set `status: "done"`, `act: ""` and `mail: {"state": "draft", "draftId", "threadId", "to": [], "cc": [], "subject", "body", "date", "url"}`, with the link to the draft in `url` and `link`. Check that the draft is in Gmail before you write this.
 - `rejected` with a `note` or a `reason`: write one dated rule into `preferences.md` in the workspace, then set `learned` to the date. Do not do the work. Skip a card with `stopped: true`.
 - A card whose work is to send a message, but without a recipient in the fields of "Cards that the app sends itself": do not send, and do not set it to `failed`. Find the person, then make it a card that the app sends: put the text into `draft` (use `draftEdited` if it exists, then empty `draftEdited`), set `slack`, or `type: "Email"` with the lines `To:` and `Subject:`. Set `kind: "agent"`, `needsNote: ""`, `note: ""` and `result: ""`, write the recipient into `after`, add 1 to `rev` and set `status: "open"`. {owner} then sends it with one press.
-- `failed`: use it if you cannot finish. Write in `result` what {owner} must do.
+- `failed`: use it if you cannot finish. If you only need an answer, write the full question into `question`: short, with a number for each part, and with your proposal. If {owner} must do something, write it in `result` and leave `question` empty.
 - A card with a time in `later` that is in the future: do not act on it.
 
 ## Other documents

@@ -141,7 +141,7 @@ async function fireNow(id, text, by) {
   const run = runById(id); if (!run) throw Object.assign(new Error('unknown run ' + id), { code: 'not_found' });
   if (running.has(id)) throw Object.assign(new Error('this run is active'), { code: 'already_running' });
   if (config.sample) return sampleRun(id, text);
-  const own = by === 'app' && id === DECIDE ? codeCards(text) : null; if (own?.now.length) { for (const x of own.now) code.add(x.id, x.card); text = own.text; if (!own.rest) { const r = /\bruns\/([\w-]+)/.exec(text)?.[1], d = r && readDoc('runs', r); if (d) writeDoc('runs', r, { ...d, status: 'done', step: '', finished: new Date().toISOString(), result: 'Foki changes the repository: ' + own.now.map(x => x.id).join(', ') + '.' }); return { session_id: 'code', status: 'RUNNING' }; } }
+  const own = id === DECIDE && (by === 'app' || by === 'phone') ? codeCards(text, by === 'app' ? null : new Set(state.byPhone || [])) : null; if (own && by === 'phone') { state.byPhone = []; saveState(); } if (own?.now.length) { for (const x of own.now) code.add(x.id, x.card); text = own.text; if (!own.rest) { const r = /\bruns\/([\w-]+)/.exec(text)?.[1], d = r && readDoc('runs', r); if (d) writeDoc('runs', r, { ...d, status: 'done', step: '', finished: new Date().toISOString(), result: 'Foki changes the repository: ' + own.now.map(x => x.id).join(', ') + '.' }); return { session_id: 'code', status: 'RUNNING' }; } }
   if (!vaults.cur() || !vaults.alive()) throw Object.assign(vaults.gone(), { code: 'no_vault' }); let prompt = ''; try { prompt = fs.readFileSync(path.join(ROOT, 'prompts', '_rules.md'), 'utf8') + '\n\n' + fs.readFileSync(vaults.promptFile(run), 'utf8'); } catch { throw Object.assign(new Error('The prompt file ' + run.prompt + ' is missing'), { code: 'no_prompt' }); }
   running.set(id, null); try { if (id === FILL) text += fillText(); if (id === 'run-daily' && !/part "(cards|deals|brief)"/.test(text)) text += lateText(readDoc('meta', 'numbers'), new Date().toLocaleDateString('sv-SE'), await settings.closed()) + await tests.text(); const r = await begin(run, prompt, text, by); if (own) state.runs[id].last_run.mine = own.later; return r; } catch (e) { if (!running.get(id)) running.delete(id); throw e; } // an error before the start must not block the run
 }
@@ -208,10 +208,10 @@ const code = makeCode({
     finally { clean(); try { fs.closeSync(out); } catch { } }
   }
 });
-// The page names the cards that the person approved. The app takes the text of this moment. A task of the person can get its repository from the agent. If an agent adds one to its own card after the approval, the card comes back to the person.
-function codeCards(text) {
+// The page names the cards that the person approved. The phone does the same, with the list "only". The app takes the text of this moment. A task of the person can get its repository from the agent. If an agent adds one to its own card after the approval, the card comes back to the person.
+function codeCards(text, only) {
   const now = [], later = {}; let rest = String(text); for (const id of new Set([...rest.matchAll(/\bitems\/([\w-]+)/g)].map(m => m[1]))) {
-    const d = readDoc('items', id); if (!d || d.kind === 'you' || d.taken) continue; const go = d.status === 'approved' || d.status === 'context' && !!d.pr;
+    const d = readDoc('items', id); if (!d || d.kind === 'you' || d.taken || only && !only.has(id)) continue; const go = d.status === 'approved' || d.status === 'context' && !!d.pr;
     if (go && d.repo) { now.push({ id, card: d }); rest = rest.replace(new RegExp('\\bitems/' + id + '\\b(, )?', 'g'), ''); } else if (go) later[id] = d;
   }
   rest = rest.replace(/, \. /, '. '); return { now, later, text: rest, rest: /\b(items|ideas|meta)\/[\w-]+/.test(rest) };
@@ -246,7 +246,8 @@ async function scheduled(r, why = '') { // the run document takes the report, th
 }
 // ---------- the phone ----------
 // Its decisions start the same run as a decision in the window. If an agent works now, the new work waits.
-const TASK = 'run-decisions'; let workT = null; const startWork = (ms = 3000) => { clearTimeout(workT); workT = setTimeout(() => phoneWork().catch(e => console.error('[phone]', e.message)), ms); workT.unref?.(); };
+const TASK = 'run-decisions'; let workT = null; const startWork = (ms = 3000) => { // "byPhone": the cards that a person decided on a paired phone. Only these can change a repository from here
+  clearTimeout(workT); workT = setTimeout(() => phoneWork().catch(e => console.error('[phone]', e.message)), ms); workT.unref?.(); };
 async function phoneWork() {
   const L = listCol('items').map(d => ({ ...d.data, id: d.id })).filter(x => !x.sent && (x.status === 'context' || x.status === 'approved' && x.kind !== 'you' || x.status === 'rejected' && x.note && !x.learned)); if (!L.length) return; if (running.has(TASK)) return startWork(20000);
   const key = 'r' + Date.now(), at = new Date().toISOString(), refs = L.map(x => 'items/' + x.id), mark = sent => { for (const x of L) { const d = rawDoc('items', x.id); if (d) writeDoc('items', x.id, { ...d, sent }); } }; mark(at); writeDoc('runs', key, { task: TASK, by: 'phone', why: 'You decided on your phone: ' + L.map(x => x.id).join(', '), at, items: refs, status: 'started', session: '', finished: '', step: '', result: '' });
@@ -261,7 +262,7 @@ async function phoneRun(id) {
   catch (e) { try { fs.unlinkSync(file('runs', key)); } catch { } changed('runs'); throw e; }
 }
 const cardFiles = x => config.sample || !vaults.alive() ? [] : filesOf(x, { folder: vaults.folder(), blobs: inData('blobs'), stored: id => path.join(dbDir(), 'files', id + '.json') });
-const phone = makePhone({ files: cardFiles, list: listCol, readDoc, writeDoc, work: startWork, crm: () => !!(config.sample || settings.crm()), currency: () => config.currency || 'EUR', runs: phoneRuns, start: phoneRun, vault: () => ({ id: config.sample ? 'sample' : vaults.cur()?.id || '', name: config.sample ? 'Sample data' : vaults.cur() ? vaults.nameOf(vaults.cur()) : '' }), log: t => { try { fs.appendFileSync(inData('logs', 'phone.log'), new Date().toISOString() + ' ' + t.replace(/[\r\n]/g, ' ') + '\n'); } catch { } } });
+const phone = makePhone({ files: cardFiles, list: listCol, readDoc, writeDoc, work: ids => { state.byPhone = [...new Set([...(state.byPhone || []), ...ids])].slice(-200); saveState(); startWork(); }, crm: () => !!(config.sample || settings.crm()), currency: () => config.currency || 'EUR', runs: phoneRuns, start: phoneRun, vault: () => ({ id: config.sample ? 'sample' : vaults.cur()?.id || '', name: config.sample ? 'Sample data' : vaults.cur() ? vaults.nameOf(vaults.cur()) : '' }), log: t => { try { fs.appendFileSync(inData('logs', 'phone.log'), new Date().toISOString() + ' ' + t.replace(/[\r\n]/g, ' ') + '\n'); } catch { } } });
 let lastTick = Date.now(); const planned = {}; // the local minute of the last planned start, so that the double hour in autumn starts a run one time
 setInterval(() => { const now = new Date(); for (const r of config.runs) { if (r.enabled === false || !r.cron) continue; const n = nextRun(r.cron, new Date(lastTick)); if (!n || n > now || config.sample || !config.ready || !vaults.alive() || loadConfig().runs.find(x => x.id === r.id)?.enabled === false) continue; const at = n.toLocaleString('sv-SE'); if (planned[r.id] === at) continue; planned[r.id] = at; sync.claim(['run_' + r.id + '_' + at]).then(o => o.size ? null : scheduled(r)).catch(e => console.error('[schedule]', r.id, e.message)); } lastTick = now.getTime(); }, 30000).unref?.();
 

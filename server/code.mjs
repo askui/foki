@@ -52,7 +52,7 @@ export function makeCode({ find, folder, agent, read, write, repos, prompt, logF
     if (!branch) { const b = 'agent/' + id + (slug(card.title) ? '-' + slug(card.title) : ''), l = (await git('ls-remote', '--heads', info.url)).out; branch = b; for (let n = 2; l.includes('refs/heads/' + branch + '\n') || branch === base; n++) branch = b + '-' + n; }
     still(id); step(id, 'An agent edits the files'); const code = await agent({ cwd: files, log: j.log, prompt: prompt({ id, card, repo: info.name, open: info.open, again: !!pull }), onChild: c => { j.child = c; } }); j.child = null; still(id);
     const rf = path.join(files, REPORT); let report = ''; try { report = fs.readFileSync(rf, 'utf8').trim(); fs.unlinkSync(rf); } catch { }
-    if (code) throw bad('The agent stopped with an error before it finished. Nothing went to GitHub.'); const ask = /^QUESTION:\s*([\s\S]+)/.exec(report); if (ask) throw bad('The agent has a question: ' + ask[1].trim().slice(0, 900) + '\nWrite the answer and let an agent try again. Nothing went to GitHub.');
+    if (code) throw bad('The agent stopped with an error before it finished. Nothing went to GitHub.'); const ask = /^QUESTION:\s*([\s\S]+)/.exec(report); if (ask) { const question = ask[1].trim().slice(0, 8000); throw Object.assign(bad('The agent has a question: ' + question + '\nNothing went to GitHub.'), { question }); }
     await git('add', '-A'); const list = (await git('diff', '--cached', '--name-only', '--no-renames', '-z')).out.split('\0').filter(Boolean); if (!list.length) throw bad('The agent changed no file. ' + (report ? 'It wrote: ' + report.slice(0, 600) : 'It gave no reason.'));
     const no = list.find(GUARDED); if (no) throw bad('The agent changed the file ' + no + '. ' + GUARDED(no) + ' Foki does not put such a change into a pull request. Change it yourself.');
     const lines = report.split('\n'), title = (lines[0] || '').replace(/^#+\s*/, '').trim().slice(0, 100) || 'Change for ' + id, text = lines.slice(1).join('\n').trim();
@@ -71,9 +71,9 @@ export function makeCode({ find, folder, agent, read, write, repos, prompt, logF
     if (job) return; taken({ kill() { if (job) { job.stopped = true; if (job.child) end(job.child); } } });
     try {
       while ((job = queue.shift() || null)) {
-        const j = job, now = () => new Date().toISOString(), over = p => { j.over = true; const d = read(j.id); if (d?.status === 'running') write(j.id, { ...d, step: '', filed: false, at: now(), ...p }); }; let ok = false;
+        const j = job, now = () => new Date().toISOString(), over = p => { j.over = true; const d = read(j.id); if (d?.status === 'running') write(j.id, { ...d, step: '', filed: false, question: '', at: now(), ...p }); }; let ok = false;
         try { if (read(j.id)?.status !== 'running') continue; j.log = logFile(j.id); mark(j.id, j.log, 'RUNNING'); const r = await change(j); ok = true; over({ status: 'done', note: '', ...r }); }
-        catch (e) { const t = e.message === 'stopped' ? '' : e.message; if (t) { try { fs.appendFileSync(j.log, '\n# ' + t + '\n'); } catch { } } over({ status: 'failed', result: t || 'You stopped this before the pull request was open.', ...(j.pr ? { pr: j.pr } : {}) }); }
+        catch (e) { const t = e.message === 'stopped' ? '' : e.message; if (t) { try { fs.appendFileSync(j.log, '\n# ' + t + '\n'); } catch { } } over({ status: 'failed', result: t || 'You stopped this before the pull request was open.', ...(e.question ? { question: e.question } : {}), ...(j.pr ? { pr: j.pr } : {}) }); }
         finally { mark(j.id, j.log, ok ? 'SUCCEEDED' : j.stopped ? 'STOPPED' : 'FAILED'); if (j.root) await fs.promises.rm(j.root, { recursive: true, force: true, maxRetries: 3 }).catch(() => { }); }
       }
     } finally { job = null; free(); }
