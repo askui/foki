@@ -115,6 +115,7 @@ Write a task in the field at the bottom and choose "I do it". Foki reads the day
 - **Drag a task** with the mouse to give it another place. In another part, it also gets the day or the priority of that part. While you drag, the bottom of the page shows Today, This evening, Tomorrow, Any time and Someday. Escape stops the drag. A new task shows at the top of its part.
 - A task with a deadline comes to Today on the day of its deadline.
 - Open a task to see its details: notes, priority, day, deadline, repeat, subtasks, tags and project. Foki saves each change at once.
+- **Subtasks:** write in "Add a subtask" and press Enter for the next one. Click a subtask to change its text. Backspace takes an empty one away, and the arrow keys go up and down. If you paste a list, each line becomes a subtask.
 - "Delete" takes a task off the list. It stays under Results, "Filed and older", and "Put it back" opens it again.
 - "Done" on a repeated task makes the next one. "Undo" takes both back.
 - Reminders work while Foki is open.
