@@ -3,7 +3,7 @@ const D = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLo
 const workday = n => { const d = new Date(); d.setDate(d.getDate() + n); while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() + 1); return d.toLocaleDateString('sv-SE'); };
 const months = n => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); return d.toLocaleDateString('sv-SE').slice(0, 7); };
 const quarterEnd = n => { const t = new Date(); return new Date(t.getFullYear(), Math.floor(t.getMonth() / 3) * 3 + 3 + n * 3, 0, 12).toLocaleDateString('sv-SE'); };
-const card = (n, o) => ({ n, sub: '', type: 'Task', kind: 'agent', status: 'open', rank: 2, due: '', why: '', after: '', draft: '', needsNote: '', note: '', result: '', link: '', sent: '', rev: 1, at: T(0, 7), ...o });
+const card = (n, o) => ({ n, sub: '', type: 'Task', kind: 'agent', status: 'open', rank: 2, due: '', why: '', after: '', draft: '', needsNote: '', question: '', note: '', result: '', link: '', sent: '', rev: 1, at: T(0, 7), ...o });
 
 // The page "Governance": an invented board, invented investors and invented shares.
 const governance = () => ({ date: D(-1), every: 3, notice: 14, rule: { votes: 2, group: 'investor', groupVotes: 1, text: 'A decision needs 2 of 3 votes. One of them must come from an investor.' },

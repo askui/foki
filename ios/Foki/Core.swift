@@ -18,6 +18,7 @@ struct Card: Codable, Hashable, Identifiable {
     var rev: Int
     var mail: Bool? // the phone can ask for a draft in Gmail
     var files: [Paper]?
+    var question: String? // the agent waits for an answer. An old Foki on the computer does not send it
     var trail: Fact?, from: Fact? // why the card is back, and what it follows from
 }
 struct Figure: Codable, Hashable { var k, v, s, at: String }
@@ -230,6 +231,12 @@ struct Box {
         if let x = r ?? e { throw x }
     }
     func clear() { try? FileManager.default.removeItem(at: folder) }
+}
+extension Card {
+    /// What the person must answer on the card: a question of an agent, or the question before an approval
+    var asks: String { state == "stuck" ? question ?? "" : state == "open" && !sends ? needsNote : "" }
+    /// The change that brings the answer to the computer
+    var reply: String { state == "stuck" ? "change" : "approve" }
 }
 extension Card { var order: Int { state == "finished" ? 4 : state == "stuck" ? 3 : !due.isEmpty && due <= Day.today ? 0 : rank <= 1 ? 1 : 2 } }
 extension Job {
