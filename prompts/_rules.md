@@ -199,6 +199,8 @@ If the vault has notes with `type: deal` in their properties, these notes are th
 
 ## Governance
 
+`meta/reportset` and `meta/reports` belong to the monthly report to investors. The app fills them from the accounting files. Never read them for another task, never change them, and never put a number of them into a card, a brief or a note. A duty in `meta/governance` with `"report": true` is this monthly report.
+
 The page "Governance" shows `meta/governance`. It is private, so it never goes into a note, a report, a message, a log, `meta/numbers` or a card without `private: true`. Write it only in a task with `type: "Governance"`. Never write `meta/govoff`: the app keeps the closed points there.
 
 ```

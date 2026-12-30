@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { makeSettings } from './settings.mjs';
-import { lateText } from './numbers.mjs'; import { makeTests } from './tests.mjs'; import { makeDocuments, makePdf } from './documents.mjs'; import { named } from './named.mjs'; import { makeGovernance } from './governance.mjs';
+import { lateText } from './numbers.mjs'; import { makeTests } from './tests.mjs'; import { makeDocuments, makePdf } from './documents.mjs'; import { named } from './named.mjs'; import { makeGovernance } from './governance.mjs'; import { makeReports, makePage } from './report.mjs';
 import { HOME, writePrivate, launch } from './store.mjs'; import { filesOf, given, inVault, jpeg, paths } from './files.mjs';
 import { makeVaults, home } from './vaults.mjs'; import { makeNotes } from './notes.mjs';
 import { makeSender, SLACK } from './send.mjs';
@@ -33,6 +33,7 @@ function claudeCode() { const command = findCommand(config.agent.command); retur
 function startSample() { const root = path.join(HOME, 'sample'), d = path.join(root, 'db'); fs.rmSync(root, { recursive: true, force: true }); for (const n of ['blobs', 'logs']) fs.mkdirSync(path.join(root, n), { recursive: true }); state.sample = {}; for (const [k, v] of Object.entries(sampleDocs())) { const f = path.join(d, k + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); } }
 const sender = makeSender({ claude: claudeCode, logFile: () => inData('sent.json') });
 const governance = makeGovernance({ folder: () => vaults.folder(), read: (c, i) => readDoc(c, i) });
+const reports = makeReports({ folder: () => vaults.folder(), read: (c, i) => readDoc(c, i), write: (c, i, d) => writeDoc(c, i, d), use: (...a) => sender.use(...a), isOff: k => settings.isOff(k), pdf: makePage({ find: findCommand }), blob: id => /^[\w-]+$/.test(id || '') ? inData('blobs', id) : '' });
 const documents = makeDocuments({ folder: () => vaults.folder(), read: (c, i) => readDoc(c, i), write: (c, i, d) => writeDoc(c, i, d), list: c => listCol(c), use: (...a) => sender.use(...a), isOff: k => settings.isOff(k), pdf: makePdf({ find: findCommand, work: process.env.FOKI_PDF || path.join(HOME, 'Foki PDF') }), find: findCommand, currency: () => config.currency || 'EUR', blob: id => /^[\w-]+$/.test(id || '') ? inData('blobs', id) : '' });
 if (!process.versions.electron) for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(0)); // the handler below then stops the agents
 try { for (const n of fs.readdirSync(os.tmpdir())) if (/^foki-local-\w+(\.rules)?\.json$/.test(n)) { const f = path.join(os.tmpdir(), n); if (Date.now() - fs.statSync(f).mtimeMs > 864e5) fs.unlinkSync(f); } } catch { } // left by a crash
@@ -334,10 +335,13 @@ export function start(port = +process.env.PORT || config.port || 4774) {
       // A file that a report or a result names, and the files of the tab "Documents"
       if (p === '/api/named' || p === '/_vault') {
         if (foreign) return send(res, 403, { error: 'only the app can read this' }); const [col, id] = (u.searchParams.get('of') || '').split('/'), d = /^(runs|items)$/.test(col) && /^[\w-]{1,80}$/.test(id || '') && !config.sample && vaults.alive() ? readDoc(col, id) : null, L = d ? named([d.report, d.result].filter(Boolean).join('\n'), vaults.folder()) : []; if (p === '/api/named') return send(res, 200, { files: L });
-        const rel = u.searchParams.get('p') || '', at = config.sample || !vaults.alive() ? '' : L.some(f => f.path === rel) ? inVault(vaults.folder(), rel) : documents.file(rel); return at ? sendVault(res, at) : send(res, 404, 'This file is not in the vault any more.', 'text/plain'); }
+        const rel = u.searchParams.get('p') || '', at = config.sample || !vaults.alive() ? '' : L.some(f => f.path === rel) ? inVault(vaults.folder(), rel) : documents.file(rel) || reports.file(rel); return at ? sendVault(res, at) : send(res, 404, 'This file is not in the vault any more.', 'text/plain'); }
       if (p.startsWith('/api/governance')) { // only the page
         if (foreign || req.method === 'POST' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can do this' }); if (config.sample || !vaults.alive()) return send(res, 200, { templates: [] });
         return send(res, 200, governance.handle(req.method, p.slice(15), req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {})); }
+      if (p === '/api/report' || p.startsWith('/api/report/')) { // only the page
+        if (foreign || req.method === 'POST' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can do this' }); if (config.sample || !vaults.alive()) return send(res, 200, { on: false });
+        return send(res, 200, await reports.handle(req.method, p.slice(11), req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {})); }
       if (p.startsWith('/api/documents')) { // only the page
         if (foreign || req.method === 'POST' && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'only the app can do this' }); if (config.sample) return req.method === 'GET' ? send(res, 200, { on: false, sample: true, kinds: [], library: [], clients: [], builds: [] }) : send(res, 400, { error: 'The sample data has no documents.' }); if (!vaults.alive()) throw vaults.gone();
         const r = await documents.handle(req.method, p.slice(14) || '/', req.method === 'POST' ? JSON.parse((await body(req)).toString('utf8') || '{}') : {}); return send(res, 200, r); }
