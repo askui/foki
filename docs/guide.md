@@ -124,7 +124,11 @@ Write a task in the field at the bottom and choose "I do it". Foki reads the day
 Press "Chat" in the field at the bottom, write your question and press Enter. Foki answers directly. "C" opens a new chat, and "Chats" in the sidebar has the earlier ones.
 
 - **What Foki knows:** it reads your vault, your cards, your goals and your numbers. It uses the functions of your connected tools that you turned on in Settings, Tools.
-- **Files:** add a file or a folder to a message with "+".
+- **Files:** add files with "+", or drop or paste them. Foki also reads Word, Excel and PowerPoint files.
+- **Link a folder:** press the folder button. Foki reads the files at their place, and it does not copy or change them. It never reads hidden files and keys. A link belongs to one chat.
+- **New documents:** ask for a Word, PDF, Excel, PowerPoint, text or calendar file. It shows below the answer, to open or download. "Save in the vault" puts it into a folder of your vault, and it never replaces a file.
+- **Web and model:** "+" also turns on the web search and changes the model of this chat. The web search needs Claude Code. It sends the search words to the search service.
+- **Right-click:** a chat has "Rename" and "Delete". A message has "Edit" and "Copy". If you edit a message, Foki answers again, and "Undo" brings the old messages back.
 - **Work:** if the answer leads to work, Foki proposes a task. "An agent does it" starts an agent, and "I do it" puts it on your list.
 - **Limits:** a chat cannot change a file in your vault, and it cannot send, sign or pay. It can use the other functions that you turned on, for example to make a calendar event.
 - **Stop:** "Stop" ends an answer. The text so far stays.
