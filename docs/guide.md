@@ -182,6 +182,32 @@ If a tool for payments is connected, for example Stripe, the tab "Customers" lis
 
 The tab "Team" shows the org chart and the quota of each person. Press a person to see the deals or meetings behind the quota. The quota is private: Foki keeps it in `.foki/db/meta/private.json`. Git ignores this file, and no note and no other app gets it.
 
+## Governance
+
+The tab "Governance" in Numbers is one page for the board, the investors and the shares. Open Settings, General and press "Set up" at "Board, shares and ESG". An agent then collects the data from your connected tools, for example your cloud drive, your notes and your tool for signatures. "Update" starts it again.
+
+- **Open points:** the page names each step that is open. Examples are a missing signature, minutes that nobody signed, a report that is due, or no date for the next meeting. Press "An agent does it" to let an agent prepare it. Press the line to do it yourself, to open the document or to say that it is done.
+- **Virtual shares:** Foki counts the vested shares of each person and the free part of the plan. It uses the dates of each signed offer.
+- **Valuation, decisions, meetings, ESG, duties and documents** are groups. Each line opens the details and the document.
+- **Templates:** put Word files into a folder of your vault and write each field as `{{name}}`. The agent writes the folder into the data (`templates`). Foki fills in what it knows, for example the board, the free shares or the vesting table, and you download the file. A row with `{{item}}` repeats: with `{{item_vested}}` for each month of the vesting, with `{{item_shares}}` for each shareholder, and else for each person with a vote.
+
+The page is private. Its data is in `.foki/db/meta/governance.json`. Git ignores this file. No note, no phone and no other app gets it. If you work on two computers, copy the file yourself.
+
+### Monthly report
+
+Foki makes the monthly report to your investors from the files of your tax advisor. No model writes a number.
+
+1. Foki looks in Google Drive for the files of the month. You can also add them yourself. A file of another month is refused.
+2. Foki reads the numbers and compares the sums. If a sum is wrong, there is no report.
+3. You check the recurring revenue of each account and write three short texts.
+4. Press "Make the report and the email". Foki fills your P&L in Excel, makes a PDF, and puts the email with both files into Decide. It goes out only after you press Send there.
+
+You can use your own PDF in place of the one from Foki. The files are in a folder of your vault that Git ignores.
+
+The setup is the file `.foki/db/meta/reportset.json`. It names your files, the cells of your Excel template, the checks and the recipients. `scripts/test-report.mjs` has a small example with invented data.
+
+Foki does not check if a document is legally correct. Ask a lawyer before you use a new template.
+
 ## Give work to a person
 
 Open a task and press a name. The app sends a Slack message in your name after 10 seconds. "Undo" stops it. "Change" opens the text, the date and the list of all people.
@@ -345,7 +371,7 @@ Foki stops and tells you why, if:
 - somebody replaced the history of the repository
 - the repository is public
 
-What stays on your computer: private cards and their files, numbers about single people, logs, `.env` files, key files, and each file with a text that looks like a key. The dialog lists these files with the reason.
+What stays on your computer: private cards and their files, numbers about single people, the page Governance, logs, `.env` files, key files, and each file with a text that looks like a key. The dialog lists these files with the reason.
 
 Limits:
 

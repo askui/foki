@@ -20,6 +20,8 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 | `server/notes.mjs` | Reads the deals from the notes of the vault |
 | `server/vault.mjs` | Writes notes about the data of the app into the vault: the folder `foki/` and one part of `CLAUDE.md` |
 | `server/serve.mjs`, `server/bridge.mjs` | Foki as an MCP server for Claude and other apps |
+| `server/governance.mjs` | The Word templates of the tab "Governance" |
+| `server/report.mjs`, `server/xlsx.mjs` | The monthly report to investors: the P&L in Excel, the PDF and the text of the email. `xlsx.mjs` reads, fills and computes Excel files without a dependency |
 | `server/sync.mjs` | A vault that several computers share over a private Git repository |
 | `server/code.mjs` | Changes in a repository: the copy, the branch, the check and the pull request |
 | `server/agent.mjs`, `server/claude.mjs` | The agent for models with an API key: the OpenAI chat format, and the Anthropic format with the official SDK |
@@ -101,6 +103,8 @@ A local app where a person approves the work of AI agents. Read `README.md` firs
 - A merge that another program left open: `finish()` in `sync.mjs` ends it. It replaces only a file that is equal to a version in the history or that holds marks, and it keeps every other text.
 - `tShut()`: a connected tool where `locked()` holds every function. The address in `CAT` must then be a version that only reads. Never open `exec` for it.
 - Private numbers: `meta/private` holds numbers about single people. `nMerge()` puts them into the section with the same id. Git ignores the file (`ignore()` in `vaults.mjs`), `vault.mjs` does not copy it into a note, and `find.mjs` marks it `private`, so no other app gets it. Keep all three.
+- Governance: `meta/governance` is private in the same way, and `OWN` in `sync.mjs` holds it back. `gView()` draws the tab, `gVest()` and `gPool()` count the shares, `gPoints()` finds the open points, and `meta/govoff` has the closed ones (only the app writes it). `server/governance.mjs` fills the Word templates and stores nothing. Each task from this page has `private: true`.
+- Monthly report: `meta/reportset` has the rules of the company (files, cells, checks, recipients) and `meta/reports` has the months. Both are private like `meta/governance`. `report.mjs` contains no name, cell or tool of a company. No model writes a number: `values()` reads the accounting files, `checks()` compares sums, and a wrong sum stops the report. `make()` compares the finished P&L with the files again. The output folder has its own `.gitignore`, because accounting files hold salaries. The page (`rpOpen()`) makes a private email card, and only the person sends it. `fokiPdf` in `electron/main.cjs` prints the PDF in a hidden window without scripts and without network.
 - Suggestions: `startSug()` makes a task with the type `Suggest`. The agent writes only into `meta/suggest`. `sugAdd()` writes the accepted ones into `meta/direction`.
 - The app had the name Steering until version 1.1 and Naucrates in version 1.2. `store.mjs` and `main.cjs` still accept the folders `~/.naucrates` and `~/.steering` and the variables `NAUCRATES_*` and `STEERING_*`.
 - If you change a field of a document, change `prompts/_rules.md`, `server/sample.mjs` and the page together.

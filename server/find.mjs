@@ -52,6 +52,11 @@ export function makeFinder({ list, runName = id => id }) {
       else if (/^(table|bars|chart|hero)$/.test(b.type)) push({ type: 'number', id: s.id + '|' + (b.title || b.k || b.type), title: b.title || b.k || s.title, state: s.title, tab: s.id, text: words([b.rows, b.cols, b.series, b.x, b.v, b.s, b.note]) });
     }
     const known = new Set(out.filter(d => d.type === 'person' && !d.private).map(d => norm(d.title))); for (const p of M.people?.list || []) if (!known.has(norm(p.name))) push({ type: 'person', id: String(p.id), title: p.name, state: p.area || 'Person', tab: '', text: '' });
+    { // the page Governance: only for the window
+      const G = M.governance || {}, A = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [], add = (id, title, state, tab, text) => title && push({ type: 'governance', id: String(id), title: String(title), state, tab, text: words(text), private: true });
+      for (const d of A(G.decisions)) add('d-' + d.id, d.title, 'Decision ' + (d.date || ''), 'dec', [d.items, d.note]); for (const m of A(G.meetings)) add('m-' + m.date, (m.title || 'Board meeting') + ' ' + m.date, 'Board meeting', 'meet', [m.points, m.note]);
+      for (const h of A(G.holders)) add('h-' + h.id, h.n, 'Virtual shares', 'vsop', [h.note]); for (const m of A(G.members)) add('b-' + m.n, m.n, 'Board', 'board', [m.org, m.role]); for (const g of A(G.docs)) for (const d of A(g.list)) add('f-' + g.t + d.t, d.t, g.t, 'docs', [d.note, d.date]);
+    }
     for (const t of M.tools?.list || []) push({ type: 'tool', id: t.name, title: t.name, state: 'Tool', more: t.group, text: words(t.use) });
     return out;
   }

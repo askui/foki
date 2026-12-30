@@ -42,7 +42,7 @@ export function setAt(doc, field, value) {
 }
 
 // ---------- what never goes to the repository ----------
-const NAMES = /(^|\/)(\.env(\.(?!example$|sample$)[^/]*)?|id_(rsa|ed25519|ecdsa)|secrets\.json|\.?mcp\.json|credentials(\.json)?|[^/]+\.(pem|key|p12|pfx|keystore))$/i, OWN = /^\.foki\/(logs\/|phone\/|state\.json$|sync\.json$|db\/meta\/private\.json$)|\.tmp$|(^|\/)(\.DS_Store|\.obsidian\/workspace[^/]*|\.[^/]+\.icloud)$/;
+const NAMES = /(^|\/)(\.env(\.(?!example$|sample$)[^/]*)?|id_(rsa|ed25519|ecdsa)|secrets\.json|\.?mcp\.json|credentials(\.json)?|[^/]+\.(pem|key|p12|pfx|keystore))$/i, OWN = /^\.foki\/(logs\/|phone\/|state\.json$|sync\.json$|db\/meta\/(private|governance|govoff|reportset|reports)\.json$)|\.tmp$|(^|\/)(\.DS_Store|\.obsidian\/workspace[^/]*|\.[^/]+\.icloud)$/;
 const SECRET = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-ant-[\w-]{20}|\bsk-(proj-)?[A-Za-z0-9_-]{32}|\b[sr]k_live_[A-Za-z0-9]{16}|\bgh[pousr]_[A-Za-z0-9]{30}|\bgithub_pat_\w{30}|\bglpat-[\w-]{20}|\bxox[abprs]-[\w-]{20}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{35}\b/;
 // Git settings of a folder that can start a program. The app does not use such a folder, because it can come from another person.
 const DANGER = /^(core\.(sshcommand|gitproxy|askpass)|credential\..*|filter\..*|include(if)?\..*|gpg\..*program|merge\..*\.driver|remote\..*\.(uploadpack|receivepack|vcs|proxy)|url\..*|http\..*|protocol\..*|extensions\.worktreeconfig)$/i;
@@ -112,7 +112,7 @@ export function makeSync({ find, dir, get, set, busy = () => false, on = () => t
   async function changes() {
     const d = dir(), go = [], held = [], L = (await git('status', '--porcelain=v1', '-z', '-uall', '--no-renames')).out.split('\0').filter(Boolean).map(l => ({ s: l.slice(0, 2), f: l.slice(3) }));
     for (const { s, f } of L) {
-      if (OWN.test(f)) { if (s !== '??' && !/D/.test(s)) held.push({ f, own: !/private\.json$/.test(f), why: 'Numbers about single people stay here. An older version is in the repository already.' }); continue; } const gone = /D/.test(s) && !fs.existsSync(path.join(d, f)); if (gone) { go.push({ f, s: 'deleted' }); continue; }
+      if (OWN.test(f)) { if (s !== '??' && !/D/.test(s)) held.push({ f, own: !/(private|governance|reportset|reports)\.json$/.test(f), why: 'Numbers about single people and the page Governance stay here. An older version is in the repository already.' }); continue; } const gone = /D/.test(s) && !fs.existsSync(path.join(d, f)); if (gone) { go.push({ f, s: 'deleted' }); continue; }
       let w = '', z; try { z = fs.lstatSync(path.join(d, f)); } catch { continue; } if (z.isSymbolicLink()) w = 'It is a link to another place.'; else if (z.isDirectory()) w = 'It is a repository of its own.'; else if (NAMES.test(f)) w = 'It can hold keys.'; else if (z.size > BIG) w = 'It is larger than 50 MB.';
       else if (z.size < 4 * 1048576) { const t = fs.readFileSync(path.join(d, f), 'utf8'); if (SECRET.test(t)) w = 'It holds a key.'; else if (DATA.test(f) && parse(t) === undefined) w = 'It is damaged or somebody writes it now.'; else if (DB.test(f) && /"private"\s*:\s*true/.test(t)) w = 'It is private.'; else if (/^<{7} /m.test(t) && /^>{7} /m.test(t)) w = 'It still holds two versions.'; }
       if (w) held.push({ f, why: w }); else go.push({ f, s: s === '??' || /A/.test(s) ? 'new' : 'changed' });
